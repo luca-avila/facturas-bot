@@ -54,6 +54,45 @@ export function formatDate(date: string): string {
   return `${day}/${month}/${year}`
 }
 
+const AR_DATE_INPUT = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/
+const ISO_DATE_INPUT = /^(\d{4})-(\d{2})-(\d{2})$/
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+    return leap ? 29 : 28
+  }
+  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31
+}
+
+function toValidIsoDate(year: number, month: number, day: number): string | null {
+  if (year < 1900 || year > 2999 || month < 1 || month > 12) return null
+  if (day < 1 || day > daysInMonth(year, month)) return null
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+/**
+ * Parses an Argentine date ("08/10/2026", "8-10-2026") or ISO date ("2026-10-08")
+ * into canonical "YYYY-MM-DD", or null if incomplete/invalid.
+ */
+export function parseDateInput(text: string): string | null {
+  const trimmed = text.trim()
+  const arMatch = AR_DATE_INPUT.exec(trimmed)
+  if (arMatch) {
+    return toValidIsoDate(Number(arMatch[3]), Number(arMatch[2]), Number(arMatch[1]))
+  }
+  const isoMatch = ISO_DATE_INPUT.exec(trimmed)
+  if (isoMatch) {
+    return toValidIsoDate(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]))
+  }
+  return null
+}
+
+/** True iff `value` is a valid canonical "YYYY-MM-DD" calendar date. */
+export function isIsoDate(value: string): boolean {
+  return ISO_DATE_INPUT.test(value) && parseDateInput(value) === value
+}
+
 /** Days to the due date, as the backend computed them: 0 → "hoy", 8 → "en 8 días", -1 → "hace 1 día". */
 export function formatDueIn(daysToDue: number): string {
   if (daysToDue === 0) return 'hoy'

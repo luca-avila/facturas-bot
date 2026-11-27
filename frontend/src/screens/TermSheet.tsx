@@ -98,11 +98,12 @@ function TermSheet({ supplierId, supplierName, suggestedTermDays, onSaved, onClo
       }}
     >
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby={`${ids}-title`}>
+        <span className="sheet-handle" aria-hidden="true" />
         <div className="top-bar">
           <h2 id={`${ids}-title`} className="sheet-title">
             Plazo de pago de {supplierName}
           </h2>
-          <button type="button" className="secondary" disabled={saving} onClick={onClose}>
+          <button type="button" className="secondary compact-btn" disabled={saving} onClick={onClose}>
             Cerrar
           </button>
         </div>
@@ -171,7 +172,7 @@ function TermSheet({ supplierId, supplierName, suggestedTermDays, onSaved, onClo
           )}
 
           {formMessage && (
-            <p role="alert" className="error">
+            <p role="alert" className="error-banner">
               {formMessage}
             </p>
           )}

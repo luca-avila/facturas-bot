@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { getSupplier, markPaid, type AccountDocument, type ApiResult, type SupplierAccount } from '../accounts-api'
 import { documentTitle, formatMoney } from '../format'
+import { IconArrowLeft } from '../Icons'
 import { failedSave, type FieldMessages } from './form-errors'
 import PaymentFields from './PaymentFields'
 import { initialPaymentFields, valueDateFor, type PaymentFieldValues } from './payment-fields'
@@ -29,16 +30,19 @@ function MarcarPagado() {
 
   if (result === null || !result.ok) {
     return (
-      <section className="screen">
-        <Link className="back" to={supplierPath}>
-          ← Proveedor
-        </Link>
+      <section className="screen screen-narrow">
+        <div className="top-bar">
+          <Link className="back" to={supplierPath}>
+            <IconArrowLeft size={16} />
+            <span>Proveedor</span>
+          </Link>
+        </div>
         {result === null ? (
           <p className="muted">Cargando…</p>
         ) : (
-          <div className="empty">
+          <div className="empty-card">
             <p className="empty-title">No pudimos cargar el documento.</p>
-            <button type="button" className="secondary" onClick={() => setAttempt((n) => n + 1)}>
+            <button type="button" className="secondary compact-btn" onClick={() => setAttempt((n) => n + 1)}>
               Reintentar
             </button>
           </div>
@@ -51,13 +55,16 @@ function MarcarPagado() {
   const doc = account.documents.find((d) => d.id === documentId)
   if (doc === undefined || (doc.status !== 'pending' && doc.status !== 'overdue')) {
     return (
-      <section className="screen">
+      <section className="screen screen-narrow">
         <div className="top-bar">
           <Link className="back" to={supplierPath}>
-            ← {account.name}
+            <IconArrowLeft size={16} />
+            <span>{account.name}</span>
           </Link>
         </div>
-        <p className="empty-title">Este documento ya no tiene saldo.</p>
+        <div className="empty-card">
+          <p className="empty-title">Este documento ya no tiene saldo.</p>
+        </div>
       </section>
     )
   }
@@ -116,39 +123,47 @@ function SettleForm({
   }
 
   return (
-    <section className="screen">
+    <section className="screen screen-narrow">
       <div className="top-bar">
         <Link className="back" to={supplierPath}>
-          ← {account.name}
+          <IconArrowLeft size={16} />
+          <span>{account.name}</span>
         </Link>
       </div>
-      <h1>Marcar como pagado</h1>
-      <p className="muted">
-        {documentTitle(doc)} · {account.name}
-      </p>
 
-      <form onSubmit={(event) => void submit(event)} noValidate>
+      <div>
+        <h1>Marcar como pagado</h1>
+        <p className="muted" style={{ marginTop: 4 }}>
+          {documentTitle(doc)} · {account.name}
+        </p>
+      </div>
+
+      <form className="form-card" onSubmit={(event) => void submit(event)} noValidate>
         <div className="field">
           <span className="label-text" id={`${ids}-amount`}>
             Monto (lo que falta)
           </span>
-          <span className="summary-total" aria-labelledby={`${ids}-amount`}>
+          <span className="summary-total on-light" aria-labelledby={`${ids}-amount`}>
             {formatMoney(doc.remaining)}
           </span>
         </div>
 
         <PaymentFields values={fields} onChange={setFields} messages={messages} />
 
-        <p role="alert" className="error">
-          {formMessage ?? ''}
-        </p>
+        {formMessage && (
+          <p role="alert" className="error-banner">
+            {formMessage}
+          </p>
+        )}
 
         <button type="submit" disabled={saving}>
           {saving ? 'Guardando…' : 'Marcar como pagado'}
         </button>
       </form>
 
-      <Link to={`/pagos/nuevo?proveedor=${encodeURIComponent(account.id)}`}>¿Pagaste otro monto? Registrar pago</Link>
+      <p className="muted" style={{ textAlign: 'center' }}>
+        <Link to={`/pagos/nuevo?proveedor=${encodeURIComponent(account.id)}`}>¿Pagaste otro monto? Registrar pago</Link>
+      </p>
     </section>
   )
 }

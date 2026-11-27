@@ -9,7 +9,9 @@ import {
   formatDueIn,
   formatMoney,
   formatPageCount,
+  isIsoDate,
   parseAmountInput,
+  parseDateInput,
 } from './format'
 
 const NBSP = ' '
@@ -83,6 +85,37 @@ describe('parseAmountInput', () => {
 describe('formatDate', () => {
   it('turns 2026-10-01 into 01/10/2026', () => {
     expect(formatDate('2026-10-01')).toBe('01/10/2026')
+  })
+})
+
+describe('parseDateInput', () => {
+  it.each([
+    ['08/10/2026', '2026-10-08'],
+    ['8/10/2026', '2026-10-08'],
+    ['08-10-2026', '2026-10-08'],
+    ['8-1-2026', '2026-01-08'],
+    ['  27/11/2026  ', '2026-11-27'],
+    ['2026-10-08', '2026-10-08'],
+    ['29/02/2024', '2024-02-29'],
+  ])('parses %j as %j', (text, expected) => {
+    expect(parseDateInput(text)).toBe(expected)
+  })
+
+  it.each(['', '   ', '29/02/2026', '31/04/2026', '00/10/2026', '08/13/2026', '08/10/26', 'abc'])(
+    'rejects %j',
+    (text) => {
+      expect(parseDateInput(text)).toBeNull()
+    },
+  )
+})
+
+describe('isIsoDate', () => {
+  it('recognizes valid ISO calendar dates', () => {
+    expect(isIsoDate('2026-10-08')).toBe(true)
+    expect(isIsoDate('2024-02-29')).toBe(true)
+    expect(isIsoDate('2026-02-29')).toBe(false)
+    expect(isIsoDate('08/10/2026')).toBe(false)
+    expect(isIsoDate('')).toBe(false)
   })
 })
 

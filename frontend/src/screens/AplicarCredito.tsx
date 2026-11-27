@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { applyCredit, getSupplier, type ApiResult, type SupplierAccount } from '../accounts-api'
 import { documentTitle, formatDate, formatMoney } from '../format'
+import { IconArrowLeft } from '../Icons'
 import { FIELD_ERROR_MESSAGES, PAYMENT_METHOD_LABELS, REJECTED_WITHOUT_FIELDS_MESSAGE } from '../labels'
 import { failedSave } from './form-errors'
 import SplitRows from './SplitRows'
@@ -60,20 +61,27 @@ function AplicarCredito() {
   const supplierPath = `/proveedores/${id}`
   // While reloading after a refusal, the previous data stays on screen.
   const result = loaded?.result ?? null
-  const cancel = <Link to={supplierPath}>Cancelar</Link>
+  const cancel = (
+    <Link className="back" to={supplierPath}>
+      <IconArrowLeft size={16} />
+      <span>Cancelar</span>
+    </Link>
+  )
 
   if (result === null || !result.ok) {
     return (
-      <section className="screen">
+      <section className="screen screen-narrow">
         <div className="top-bar">{cancel}</div>
         {result === null ? (
           <p className="muted">Cargando…</p>
         ) : result.error === 'not_found' ? (
-          <p className="empty-title">No encontramos este proveedor.</p>
+          <div className="empty-card">
+            <p className="empty-title">No encontramos este proveedor.</p>
+          </div>
         ) : (
-          <div className="empty">
+          <div className="empty-card">
             <p className="empty-title">No pudimos cargar el crédito.</p>
-            <button type="button" className="secondary" onClick={() => setAttempt((n) => n + 1)}>
+            <button type="button" className="secondary compact-btn" onClick={() => setAttempt((n) => n + 1)}>
               Reintentar
             </button>
           </div>
@@ -87,15 +95,19 @@ function AplicarCredito() {
   const source = sources.find((s) => s.id === chosen) ?? sources[0]
 
   return (
-    <section className="screen">
-      <div className="top-bar">
-        {cancel}
-        <span className="top-title">Aplicar crédito</span>
+    <section className="screen screen-narrow">
+      <div className="top-bar">{cancel}</div>
+      <div>
+        <h1>Aplicar crédito</h1>
+        <p className="muted" style={{ marginTop: 4 }}>
+          {account.name} · crédito disponible
+        </p>
       </div>
-      <p className="muted">{account.name} · crédito disponible</p>
 
       {source === undefined ? (
-        <p className="empty-title">No hay crédito a favor para aplicar.</p>
+        <div className="empty-card">
+          <p className="empty-title">No hay crédito a favor para aplicar.</p>
+        </div>
       ) : (
         <>
           {sources.length === 1 ? (
@@ -133,7 +145,7 @@ function SourceCard({ source }: { source: CreditSource }) {
   return (
     <span className="source-card">
       <span className="row-title">{source.title}</span>
-      <span className="row-detail">
+      <span className="row-detail tabular">
         {[source.detail, `Disponible ${formatMoney(source.available)}`].filter((part) => part !== '').join(' · ')}
       </span>
     </span>
@@ -175,19 +187,22 @@ function CreditSplit({
   }
 
   const formErrors = splitFormErrors(state)
+  const errorText = formMessage ?? formErrors.map((e) => FIELD_ERROR_MESSAGES[e.code]).join(' ')
   const blocked = saving || state.pending || state.anyInvalid || split === null || split.errors.length > 0
 
   return (
     <>
       <h2 className="section-label">Aplicar a</h2>
       {split !== null && split.rows.length === 0 ? (
-        <p className="empty-title">No hay documentos con saldo para aplicar el crédito.</p>
+        <div className="empty-card">
+          <p className="empty-title">No hay documentos con saldo para aplicar el crédito.</p>
+        </div>
       ) : (
         <SplitRows state={state} />
       )}
 
       {state.failed && (
-        <p role="alert" className="error">
+        <p role="alert" className="error-banner">
           No pudimos calcular el reparto. Revisá la conexión.{' '}
           <button type="button" className="link" onClick={state.refresh}>
             Reintentar
@@ -213,9 +228,11 @@ function CreditSplit({
         </div>
       )}
 
-      <p role="alert" className="error">
-        {formMessage ?? formErrors.map((e) => FIELD_ERROR_MESSAGES[e.code]).join(' ')}
-      </p>
+      {errorText !== '' && (
+        <p role="alert" className="error-banner">
+          {errorText}
+        </p>
+      )}
 
       <button type="button" disabled={blocked} onClick={() => void apply()}>
         {saving ? 'Aplicando…' : 'Aplicar'}

@@ -29,7 +29,12 @@ function App() {
 
   switch (state.kind) {
     case 'loading':
-      return <p className="loading">Cargando…</p>
+      return (
+        <div className="loading-screen" role="status">
+          <span className="spinner" aria-hidden="true" />
+          <span>Cargando…</span>
+        </div>
+      )
     case 'signed_out':
       return <SignIn onSignedIn={(user) => setState({ kind: 'signed_in', user })} />
     case 'signed_in':

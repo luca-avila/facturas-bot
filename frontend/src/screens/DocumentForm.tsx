@@ -9,7 +9,9 @@ import {
   type SupplierList,
 } from '../accounts-api'
 import { parseAmountInput } from '../format'
+import { IconArrowLeft } from '../Icons'
 import { DOCUMENT_TYPE_LABELS, ISSUE_MESSAGES } from '../labels'
+import DateInput from './DateInput'
 import Field from './Field'
 import { failedSave, localError, type FieldMessages } from './form-errors'
 
@@ -125,19 +127,23 @@ function DocumentForm() {
   }
 
   return (
-    <section className="screen">
+    <section className="screen screen-narrow">
       <div className="top-bar">
-        <Link to={`/proveedores/${supplierId}`}>Cancelar</Link>
-        <span className="top-title">Cargar documento</span>
+        <Link className="back" to={`/proveedores/${supplierId}`}>
+          <IconArrowLeft size={16} />
+          <span>Cancelar</span>
+        </Link>
       </div>
 
+      <h1>Cargar documento</h1>
+
       {suppliers !== null && !suppliers.ok && (
-        <p role="alert" className="error">
+        <p role="alert" className="error-banner">
           No pudimos cargar los proveedores. Revisá la conexión.
         </p>
       )}
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form className="form-card" onSubmit={handleSubmit} noValidate>
         <Field id={`${ids}-supplier`} label="Proveedor">
           <select
             id={`${ids}-supplier`}
@@ -192,52 +198,58 @@ function DocumentForm() {
               </select>
             </Field>
             <Field id={`${ids}-number`} label="Número" error={fieldMessages.number}>
-              <input id={`${ids}-number`} value={details.number} onChange={(e) => set('number', e.target.value)} />
+              <input
+                id={`${ids}-number`}
+                className="tabular"
+                value={details.number}
+                onChange={(e) => set('number', e.target.value)}
+              />
             </Field>
           </div>
         )}
 
-        <Field id={`${ids}-issue`} label={isOpening ? 'Fecha' : 'Fecha de emisión'} error={fieldMessages.issueDate}>
-          <input
-            id={`${ids}-issue`}
-            type="date"
-            value={details.issueDate}
-            onChange={(e) => set('issueDate', e.target.value)}
-          />
-        </Field>
-
-        {hasDueDate && (
-          <Field
-            id={`${ids}-due`}
-            label={needsTypedDueDate ? 'Vencimiento *' : 'Vencimiento'}
-            error={fieldMessages.dueDate}
-          >
-            <input
-              id={`${ids}-due`}
-              type="date"
-              value={details.dueDate}
-              onChange={(e) => set('dueDate', e.target.value)}
+        <div className={hasDueDate ? 'form-row-2' : undefined}>
+          <Field id={`${ids}-issue`} label={isOpening ? 'Fecha' : 'Fecha de emisión'} error={fieldMessages.issueDate}>
+            <DateInput
+              id={`${ids}-issue`}
+              value={details.issueDate}
+              onChange={(next) => set('issueDate', next)}
             />
-            <span className="hint">
-              {isOpening ? (
-                'Si no tiene vencimiento, cuenta como sin vencer.'
-              ) : needsTypedDueDate && supplier ? (
-                <>
-                  {supplier.name} no tiene plazo de pago: ingresá el vencimiento a mano o{' '}
-                  <Link to={`/proveedores/${supplier.id}/editar`}>definí el plazo</Link>.
-                </>
-              ) : supplier?.paymentTermDays != null ? (
-                `Si lo dejás vacío, vence ${supplier.paymentTermDays} días después de la fecha de emisión, según el plazo del proveedor.`
-              ) : (
-                ''
-              )}
-            </span>
           </Field>
-        )}
+
+          {hasDueDate && (
+            <Field
+              id={`${ids}-due`}
+              label={needsTypedDueDate ? 'Vencimiento *' : 'Vencimiento'}
+              error={fieldMessages.dueDate}
+            >
+              <DateInput
+                id={`${ids}-due`}
+                value={details.dueDate}
+                onChange={(next) => set('dueDate', next)}
+              />
+              <span className="hint">
+                {isOpening ? (
+                  'Si no tiene vencimiento, cuenta como sin vencer.'
+                ) : needsTypedDueDate && supplier ? (
+                  <>
+                    {supplier.name} no tiene plazo de pago: ingresá el vencimiento a mano o{' '}
+                    <Link to={`/proveedores/${supplier.id}/editar`}>definí el plazo</Link>.
+                  </>
+                ) : supplier?.paymentTermDays != null ? (
+                  `Si lo dejás vacío, vence ${supplier.paymentTermDays} días después de la fecha de emisión, según el plazo del proveedor.`
+                ) : (
+                  ''
+                )}
+              </span>
+            </Field>
+          )}
+        </div>
 
         <Field id={`${ids}-total`} label="Total" error={fieldMessages.total}>
           <input
             id={`${ids}-total`}
+            className="tabular"
             inputMode="decimal"
             placeholder="$ 0,00"
             value={details.total}
@@ -246,16 +258,23 @@ function DocumentForm() {
         </Field>
 
         <Field id={`${ids}-notes`} label="Notas">
-          <textarea id={`${ids}-notes`} value={details.notes} onChange={(e) => set('notes', e.target.value)} />
+          <textarea
+            id={`${ids}-notes`}
+            placeholder="Opcional"
+            value={details.notes}
+            onChange={(e) => set('notes', e.target.value)}
+          />
         </Field>
 
-        <p role="alert" className="error">
-          {formMessage ?? ''}
-        </p>
-        {savedNotice && <p className="notice">Guardado.</p>}
+        {formMessage && (
+          <p role="alert" className="error-banner">
+            {formMessage}
+          </p>
+        )}
+        {savedNotice && <p className="notice callout">Guardado.</p>}
 
         {suspectedDuplicate !== null && (
-          <div className="inline-panel" role="alert">
+          <div className="inline-panel" style={{ margin: 0 }} role="alert">
             <p>
               <strong>{ISSUE_MESSAGES.duplicate_suspected}</strong>
             </p>
