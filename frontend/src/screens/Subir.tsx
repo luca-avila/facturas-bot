@@ -116,7 +116,7 @@ function Subir() {
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
     setDragging(false)
-    const dropped = [...event.dataTransfer.files].filter((file) => file.type.startsWith('image/') || file.type === '')
+    const dropped = [...event.dataTransfer.files]
     if (dropped.length > 0) queueFiles(dropped)
   }
 

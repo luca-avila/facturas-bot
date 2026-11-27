@@ -24,6 +24,8 @@ function Proveedor() {
   const { id = '' } = useParams()
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [confirmDiscardId, setConfirmDiscardId] = useState<string | null>(null)
+  const [busyDiscardId, setBusyDiscardId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [filter, setFilter] = useState<PaymentFilter>('with_balance')
 
@@ -38,9 +40,10 @@ function Proveedor() {
   }, [id, attempt])
 
   async function discard(doc: AccountDocument) {
-    const title = documentTitle(doc)
-    if (!window.confirm(`¿Descartar ${title}? Deja de contar en el saldo del proveedor.`)) return
+    setBusyDiscardId(doc.id)
     const result = await deleteDocument(doc.id)
+    setBusyDiscardId(null)
+    setConfirmDiscardId(null)
     if (result.ok || result.error === 'not_found') {
       setDeleteError(null)
       setAttempt((n) => n + 1)
@@ -221,47 +224,80 @@ function Proveedor() {
           ) : (
             <div className="surface-card">
               <ul className="list">
-                {shown.map((doc) => (
-                  <li key={doc.id} className="row">
-                    <span className="row-main">
-                      <Link className="row-title" to={`/documentos/${doc.id}`}>
-                        {documentTitle(doc)}
-                      </Link>
-                      <span className="row-amount">
-                        {doc.type === 'credit_note' ? formatCredit(doc.total) : formatMoney(doc.total)}
-                      </span>
-                    </span>
-                    <span className={doc.status === 'overdue' ? 'row-detail overdue' : 'row-detail'}>
-                      {documentDetail(doc)}
-                    </span>
-                    {doc.partial && (
-                      <span className="row-detail">
-                        {doc.type === 'credit_note' ? '' : 'Pago parcial · '}quedan {formatMoney(doc.remaining)}
-                      </span>
-                    )}
-                    <span className="row-actions">
-                      <span className={`badge ${doc.status}`}>{DOCUMENT_STATUS_LABELS[doc.status]}</span>
-                      {doc.reviewStatus === 'unreviewed' && (
-                        <span className="badge review-unreviewed">{REVIEW_STATUS_LABELS.unreviewed}</span>
-                      )}
-                      {(doc.status === 'pending' || doc.status === 'overdue') && (
-                        <Link
-                          className="row-link"
-                          to={`/proveedores/${supplier.id}/documentos/${doc.id}/marcar-pagado`}
-                        >
-                          Marcar como pagado
+                {shown.map((doc) => {
+                  const locked = doc.status === 'paid' || doc.status === 'applied' || doc.partial
+                  const isConfirmingDiscard = !locked && confirmDiscardId === doc.id
+                  const isDiscarding = busyDiscardId === doc.id
+                  return (
+                    <li key={doc.id} className="row">
+                      <span className="row-main">
+                        <Link className="row-title" to={`/documentos/${doc.id}`}>
+                          {documentTitle(doc)}
                         </Link>
+                        <span className="row-amount">
+                          {doc.type === 'credit_note' ? formatCredit(doc.total) : formatMoney(doc.total)}
+                        </span>
+                      </span>
+                      <span className={doc.status === 'overdue' ? 'row-detail overdue' : 'row-detail'}>
+                        {documentDetail(doc)}
+                      </span>
+                      {doc.partial && (
+                        <span className="row-detail">
+                          {doc.type === 'credit_note' ? '' : 'Pago parcial · '}quedan {formatMoney(doc.remaining)}
+                        </span>
                       )}
-                      <button
-                        type="button"
-                        className="link danger-link row-action-end"
-                        onClick={() => void discard(doc)}
-                      >
-                        Descartar
-                      </button>
-                    </span>
-                  </li>
-                ))}
+                      <span className="row-actions">
+                        <span className={`badge ${doc.status}`}>{DOCUMENT_STATUS_LABELS[doc.status]}</span>
+                        {doc.reviewStatus === 'unreviewed' && (
+                          <span className="badge review-unreviewed">{REVIEW_STATUS_LABELS.unreviewed}</span>
+                        )}
+                        {(doc.status === 'pending' || doc.status === 'overdue') && (
+                          <Link
+                            className="row-link"
+                            to={`/proveedores/${supplier.id}/documentos/${doc.id}/marcar-pagado`}
+                          >
+                            Marcar como pagado
+                          </Link>
+                        )}
+                        {!locked && !isConfirmingDiscard && (
+                          <button
+                            type="button"
+                            className="link danger-link row-action-end"
+                            disabled={busyDiscardId !== null}
+                            onClick={() => setConfirmDiscardId(doc.id)}
+                          >
+                            Descartar
+                          </button>
+                        )}
+                      </span>
+                      {isConfirmingDiscard && (
+                        <div className="inline-panel" style={{ margin: '6px 0 0' }}>
+                          <p className="muted">
+                            ¿Descartar {documentTitle(doc)}? Deja de contar en el saldo del proveedor.
+                          </p>
+                          <div className="resolver-actions">
+                            <button
+                              type="button"
+                              className="compact-btn"
+                              disabled={isDiscarding}
+                              onClick={() => void discard(doc)}
+                            >
+                              {isDiscarding ? 'Descartando…' : 'Confirmar descarte'}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary compact-btn"
+                              disabled={isDiscarding}
+                              onClick={() => setConfirmDiscardId(null)}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           )}

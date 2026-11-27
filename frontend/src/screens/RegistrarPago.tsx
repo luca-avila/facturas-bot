@@ -9,11 +9,11 @@ import {
   type SplitSource,
   type SupplierList,
 } from '../accounts-api'
-import { formatMoney, parseAmountInput } from '../format'
+import { formatMoney, isIsoDate, parseAmountInput } from '../format'
 import { IconArrowLeft } from '../Icons'
 import { FIELD_ERROR_MESSAGES, REJECTED_WITHOUT_FIELDS_MESSAGE } from '../labels'
 import Field from './Field'
-import { failedSave, localError, type FieldMessages } from './form-errors'
+import { failedSave, type FieldMessages } from './form-errors'
 import PaymentFields from './PaymentFields'
 import { initialPaymentFields, valueDateFor, type PaymentFieldValues } from './payment-fields'
 import SplitRows from './SplitRows'
@@ -71,9 +71,19 @@ function RegistrarPago() {
   async function next(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setFormMessage(null)
+    const errors: FieldMessages = {}
     const amount = parseAmountInput(details.amount)
-    if (amount === null) {
-      setMessages(localError('amount', 'amount_invalid'))
+    if (amount === null) errors.amount = FIELD_ERROR_MESSAGES.amount_invalid
+    if (!isIsoDate(details.fields.paidOn)) errors.paidOn = FIELD_ERROR_MESSAGES.paid_on_invalid
+    if (
+      details.fields.method === 'echeq' &&
+      details.fields.valueDate.trim() !== '' &&
+      !isIsoDate(details.fields.valueDate)
+    ) {
+      errors.valueDate = FIELD_ERROR_MESSAGES.value_date_invalid
+    }
+    if (Object.keys(errors).length > 0 || amount === null) {
+      setMessages(errors)
       return
     }
     const source = { kind: 'new_payment' as const, supplierId: details.supplierId, amount }

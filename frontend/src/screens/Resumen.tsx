@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { listSuppliers, type ApiResult, type SupplierList, type SupplierListRow, type SupplierSort } from '../accounts-api'
 import { errorBanner, formatCredit, formatMoney } from '../format'
+import { publishErrorCount } from '../error-count'
 import { IconPlus, IconSearch } from '../Icons'
 import { SUPPLIER_SORT_LABELS } from '../labels'
 import { rememberResumenSearch } from './resumen-search'
@@ -45,7 +46,9 @@ function Resumen() {
     // Only the latest response is applied.
     let current = true
     void listSuppliers({ q, sort }).then((result) => {
-      if (current) setLoaded({ key, result })
+      if (!current) return
+      setLoaded({ key, result })
+      if (result.ok) publishErrorCount(result.value.errors.count)
     })
     return () => {
       current = false

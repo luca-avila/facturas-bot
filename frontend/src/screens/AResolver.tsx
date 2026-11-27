@@ -18,6 +18,7 @@ import {
   type TermPreview,
 } from '../accounts-api'
 import { documentTitle, formatDate, formatMoney } from '../format'
+import { publishErrorCount } from '../error-count'
 import { IconCheckCircle } from '../Icons'
 import { ACCEPT_ISSUE_LABELS, ISSUE_MESSAGES } from '../labels'
 import { buildUpdatePayload, initialEditValues } from './document-edit'
@@ -85,6 +86,9 @@ function AResolver() {
     void listErrorDocuments().then((result) => {
       if (!current) return
       setLoaded({ key: attempt, result })
+      if (result.ok) {
+        publishErrorCount(result.value.summary.count)
+      }
       if (result.ok && pendingActionRef.current !== null) {
         const pending = pendingActionRef.current
         pendingActionRef.current = null

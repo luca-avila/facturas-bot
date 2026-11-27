@@ -19,6 +19,7 @@ import {
   type TermPreview,
 } from '../accounts-api'
 import { documentTitle, formatDate, formatDecimal, formatMoney } from '../format'
+import { invalidateErrorCount } from '../error-count'
 import { IconArrowLeft, IconLock } from '../Icons'
 import { ACCEPT_ISSUE_LABELS, DOCUMENT_TYPE_LABELS, ISSUE_MESSAGES, REVIEW_STATUS_LABELS } from '../labels'
 import { useMediaQuery } from '../use-media-query'
@@ -132,6 +133,15 @@ function DocumentoView({ id }: { id: string }) {
     void getDocument(id).then((result) => {
       if (!current) return
       setLoaded((prev) => {
+        if (
+          prev?.key === key &&
+          prev.result.ok &&
+          prev.result.value.reviewStatus === 'processing' &&
+          result.ok &&
+          result.value.reviewStatus !== 'processing'
+        ) {
+          invalidateErrorCount()
+        }
         // A failed re-check keeps what's on screen. A new object still
         // schedules the next check.
         if (!result.ok && prev?.key === key && prev.result.ok) return { ...prev }
@@ -238,6 +248,7 @@ function DocumentoView({ id }: { id: string }) {
     setSaving(false)
     if (res.ok) {
       pendingNoticeRef.current = 'accept'
+      invalidateErrorCount()
       refreshDoc()
       return
     }
@@ -264,6 +275,7 @@ function DocumentoView({ id }: { id: string }) {
       setPendingAccept(null)
       setManualMode(false)
       pendingNoticeRef.current = 'save'
+      invalidateErrorCount()
       refreshDoc()
       return
     }
@@ -301,6 +313,7 @@ function DocumentoView({ id }: { id: string }) {
     setSaving(false)
     if (res.ok) {
       setNotice('Reintentando lectura…')
+      invalidateErrorCount()
       refreshDoc()
       return
     }
@@ -315,6 +328,7 @@ function DocumentoView({ id }: { id: string }) {
     const res = await deleteDocument(doc.id)
     setSaving(false)
     if (res.ok) {
+      invalidateErrorCount()
       navigate(fromResolver ? '/a-resolver' : '/subidas')
       return
     }
@@ -345,6 +359,7 @@ function DocumentoView({ id }: { id: string }) {
     setNotice(unblocked ? 'Plazo guardado. El documento pasó a Sin revisar.' : 'Plazo guardado.')
     setFieldMessages({})
     setFormMessage(null)
+    invalidateErrorCount()
     refreshDoc()
   }
 

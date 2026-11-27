@@ -188,14 +188,18 @@ function CreditSplit({
 
   const formErrors = splitFormErrors(state)
   const errorText = formMessage ?? formErrors.map((e) => FIELD_ERROR_MESSAGES[e.code]).join(' ')
+  const noDebtRows = split !== null && split.rows.length === 0
   const blocked = saving || state.pending || state.anyInvalid || split === null || split.errors.length > 0
 
   return (
     <>
       <h2 className="section-label">Aplicar a</h2>
-      {split !== null && split.rows.length === 0 ? (
+      {noDebtRows ? (
         <div className="empty-card">
           <p className="empty-title">No hay documentos con saldo para aplicar el crédito.</p>
+          <Link className="button secondary compact" to={supplierPath}>
+            Volver al proveedor
+          </Link>
         </div>
       ) : (
         <SplitRows state={state} />
@@ -228,15 +232,17 @@ function CreditSplit({
         </div>
       )}
 
-      {errorText !== '' && (
+      {!noDebtRows && errorText !== '' && (
         <p role="alert" className="error-banner">
           {errorText}
         </p>
       )}
 
-      <button type="button" disabled={blocked} onClick={() => void apply()}>
-        {saving ? 'Aplicando…' : 'Aplicar'}
-      </button>
+      {!noDebtRows && (
+        <button type="button" disabled={blocked} onClick={() => void apply()}>
+          {saving ? 'Aplicando…' : 'Aplicar'}
+        </button>
+      )}
     </>
   )
 }

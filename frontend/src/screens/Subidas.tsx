@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { listUploads, type ApiResult, type UploadList, type UploadRow, type UploadScope } from '../accounts-api'
 import { documentTitle, formatMoney, formatPageCount } from '../format'
+import { invalidateErrorCount } from '../error-count'
 import { IconInbox, IconPlus } from '../Icons'
 import { REVIEW_STATUS_LABELS, UPLOAD_SCOPE_LABELS } from '../labels'
 import { groupByDay } from './subidas-groups'
+
+const POLL_MS = 3000
 
 interface Loaded {
   key: string
@@ -37,7 +40,15 @@ function Subidas() {
     // Only the latest response is applied.
     let current = true
     void listUploads(scope).then((result) => {
-      if (current) setLoaded({ key, result })
+      if (!current) return
+      setLoaded((prev) => {
+        if (prev?.result.ok && result.ok) {
+          const prevProcessing = prev.result.value.uploads.filter((row) => row.reviewStatus === 'processing').length
+          const nextProcessing = result.value.uploads.filter((row) => row.reviewStatus === 'processing').length
+          if (prevProcessing > nextProcessing) invalidateErrorCount()
+        }
+        return { key, result }
+      })
     })
     return () => {
       current = false
@@ -45,6 +56,13 @@ function Subidas() {
   }, [scope, key])
 
   const result = loaded?.key === key ? loaded.result : null
+  const processing = result?.ok === true && result.value.uploads.some((row) => row.reviewStatus === 'processing')
+
+  useEffect(() => {
+    if (!processing) return
+    const timer = setTimeout(() => setAttempt((n) => n + 1), POLL_MS)
+    return () => clearTimeout(timer)
+  }, [processing, loaded])
 
   return (
     <section className="screen">

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
 import { listErrorDocuments } from './accounts-api'
 import type { SessionUser } from './api'
+import { subscribeErrorCount } from './error-count'
 import {
   IconAlert,
   IconFile,
@@ -39,7 +40,15 @@ function userInitial(name: string): string {
 function Shell({ user, onSignOut }: Props) {
   const location = useLocation()
   const [errorCount, setErrorCount] = useState(0)
+  const [refreshTick, setRefreshTick] = useState(0)
   const [accountOpen, setAccountOpen] = useState(false)
+
+  useEffect(() => {
+    return subscribeErrorCount({
+      onCount: setErrorCount,
+      onInvalidate: () => setRefreshTick((n) => n + 1),
+    })
+  }, [])
 
   useEffect(() => {
     let current = true
@@ -49,7 +58,7 @@ function Shell({ user, onSignOut }: Props) {
     return () => {
       current = false
     }
-  }, [location.pathname])
+  }, [location.pathname, refreshTick])
 
   useEffect(() => {
     if (!accountOpen) return
