@@ -1,0 +1,34 @@
+# Shared VPS Caddyfile example (copy to e.g. /srv/caddy/Caddyfile).
+#
+# Before first start:
+#   docker network create caddy
+#
+# After editing this file, reload Caddy with zero downtime:
+#   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+{
+	email admin@example.com
+}
+
+(hsts) {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}
+
+facturas.example.com {
+	import hsts
+	reverse_proxy facturas-web:80
+}
+
+# Add any other Docker Compose project on the same VPS with just 4 lines
+# (no host ports to track — just attach its web/app container to the `caddy` network):
+#
+# otro-proyecto.example.com {
+# 	import hsts
+# 	reverse_proxy otro-web:80
+# }
+
+# Reject unknown/forged Host headers on plain HTTP instead of redirecting them
+# (Caddy still injects ACME HTTP-01 and HTTPS redirects for configured domains above).
+http:// {
+	respond 404
+}

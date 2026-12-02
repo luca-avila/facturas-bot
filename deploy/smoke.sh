@@ -137,15 +137,26 @@ assert_status() {
   fi
 }
 
+assert_single_header() {
+  local headers_file="$1"
+  local name="$2"
+  local label="$3"
+  local values count
+  values="$(header_value "$headers_file" "$name")"
+  count="$(printf '%s\n' "$values" | grep -c . || true)"
+  [ "$count" -eq 1 ] || fail "${label}: expected exactly 1 ${name} header, got ${count}"
+  printf '%s' "$values"
+}
+
 assert_security_headers() {
   local headers_file="$1"
   local label="$2"
   local hsts cto xfo rp
 
-  hsts="$(header_value "$headers_file" "Strict-Transport-Security" | head -n 1)"
-  cto="$(header_value "$headers_file" "X-Content-Type-Options" | head -n 1)"
-  xfo="$(header_value "$headers_file" "X-Frame-Options" | head -n 1)"
-  rp="$(header_value "$headers_file" "Referrer-Policy" | head -n 1)"
+  hsts="$(assert_single_header "$headers_file" "Strict-Transport-Security" "$label")"
+  cto="$(assert_single_header "$headers_file" "X-Content-Type-Options" "$label")"
+  xfo="$(assert_single_header "$headers_file" "X-Frame-Options" "$label")"
+  rp="$(assert_single_header "$headers_file" "Referrer-Policy" "$label")"
 
   [ -n "$hsts" ] || fail "${label}: missing Strict-Transport-Security header"
   [ "$(printf '%s' "$cto" | tr '[:upper:]' '[:lower:]')" = "nosniff" ] || fail "${label}: expected X-Content-Type-Options: nosniff, got '${cto}'"
@@ -163,22 +174,30 @@ json_escape() {
   printf '%s' "$s"
 }
 
-# 1. HTTP -> HTTPS 301 redirect (normal Host and forged Host header)
+# 1. HTTP -> HTTPS redirect (308 from Caddy or 301) and forged Host protection
 H_FILE="${TMPDIR}/headers"
 B_FILE="${TMPDIR}/body"
 
 STATUS="$("${CURL_BASE[@]}" -D "$H_FILE" -o "$B_FILE" -w '%{http_code}' "${HTTP_BASE}/a-resolver?smoke=1")"
-assert_status "$STATUS" "301" "HTTP redirect"
+[ "$STATUS" = "301" ] || [ "$STATUS" = "308" ] || fail "HTTP redirect: expected HTTP 301 or 308, got ${STATUS}"
 LOC="$(header_value "$H_FILE" "Location" | head -n 1)"
-EXPECTED_LOC="https://${DOMAIN}/a-resolver?smoke=1"
-[ "$LOC" = "$EXPECTED_LOC" ] || fail "HTTP redirect Location expected '${EXPECTED_LOC}', got '${LOC}'"
-pass "HTTP -> HTTPS 301 redirect preserves path/query"
+EXPECTED_LOC_DEFAULT="https://${DOMAIN}/a-resolver?smoke=1"
+EXPECTED_LOC_PORT="${HTTPS_BASE}/a-resolver?smoke=1"
+if [ "$LOC" != "$EXPECTED_LOC_DEFAULT" ] && [ "$LOC" != "$EXPECTED_LOC_PORT" ]; then
+  fail "HTTP redirect Location expected '${EXPECTED_LOC_DEFAULT}' (or '${EXPECTED_LOC_PORT}'), got '${LOC}'"
+fi
+pass "HTTP -> HTTPS ${STATUS} redirect preserves path/query"
 
 STATUS="$("${CURL_BASE[@]}" -H "Host: evil.example.invalid" -D "$H_FILE" -o "$B_FILE" -w '%{http_code}' "${HTTP_BASE}/a-resolver?smoke=1")"
-assert_status "$STATUS" "301" "HTTP redirect with forged Host"
+[ "$STATUS" != "200" ] || fail "HTTP request with forged Host unexpectedly returned 200"
 LOC="$(header_value "$H_FILE" "Location" | head -n 1)"
-[ "$LOC" = "$EXPECTED_LOC" ] || fail "HTTP redirect with forged Host expected '${EXPECTED_LOC}', got '${LOC}'"
-pass "HTTP -> HTTPS redirect ignores forged Host header"
+if printf '%s' "$LOC" | grep -qi "evil.example.invalid"; then
+  fail "HTTP redirect reflected forged Host header in Location: '${LOC}'"
+fi
+if grep -qi '<div id="root">' "$B_FILE"; then
+  fail "HTTP request with forged Host unexpectedly served app HTML"
+fi
+pass "HTTP request with forged Host header neither redirects to forged host nor serves app (HTTP ${STATUS})"
 
 # 2. HTTPS root SPA + headers + Cache-Control
 STATUS="$("${CURL_BASE[@]}" -D "$H_FILE" -o "$B_FILE" -w '%{http_code}' "${HTTPS_BASE}/")"
@@ -189,7 +208,7 @@ CC="$(header_value "$H_FILE" "Cache-Control" | head -n 1)"
 printf '%s' "$CC" | grep -qi "no-cache" || fail "GET / expected Cache-Control: no-cache, got '${CC}'"
 assert_security_headers "$H_FILE" "GET /"
 cp "$B_FILE" "${TMPDIR}/index.html"
-pass "HTTPS GET / returns 200 text/html with security headers and Cache-Control: no-cache"
+pass "HTTPS GET / returns 200 text/html with non-duplicated security headers and Cache-Control: no-cache"
 
 # 3. HTTPS SPA deep link
 STATUS="$("${CURL_BASE[@]}" -D "$H_FILE" -o "$B_FILE" -w '%{http_code}' "${HTTPS_BASE}/a-resolver")"

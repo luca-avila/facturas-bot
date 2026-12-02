@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Guía de Despliegue en VPS — Facturas Bot + Caddy</title>
+    <style>
+      :root {
+        --bg: #0f1115;
+        --surface: #171a21;
+        --surface-2: #1e232d;
+        --border: #2c3342;
+        --text: #e6ebf2;
+        --muted: #98a3b6;
+        --accent: #3b82f6;
+        --accent-soft: rgba(59, 130, 246, 0.14);
+        --green: #10b981;
+        --green-soft: rgba(16, 185, 129, 0.14);
+        --amber: #f59e0b;
+        --amber-soft: rgba(245, 158, 11, 0.14);
+        --red: #ef4444;
+        --red-soft: rgba(239, 68, 68, 0.14);
+        --purple: #a855f7;
+        --purple-soft: rgba(168, 85, 247, 0.14);
+        --code-bg: #0b0d11;
+        --radius: 12px;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        line-height: 1.6;
+      }
+
+      .container {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 32px 20px 80px;
+      }
+
+      header.hero {
+        background: linear-gradient(135deg, #161b26 0%, #10151f 100%);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 28px 32px;
+        margin-bottom: 28px;
+      }
+
+      .badge-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+
+      .badge-blue { background: var(--accent-soft); color: #7cb3ff; border: 1px solid rgba(59,130,246,0.3); }
+      .badge-green { background: var(--green-soft); color: #5eead4; border: 1px solid rgba(16,185,129,0.3); }
+      .badge-amber { background: var(--amber-soft); color: #fcd34d; border: 1px solid rgba(245,158,11,0.3); }
+
+      h1 {
+        margin: 0 0 10px;
+        font-size: clamp(1.6rem, 3vw, 2.2rem);
+        line-height: 1.2;
+      }
+
+      .subtitle {
+        margin: 0;
+        color: var(--muted);
+        max-width: 78ch;
+      }
+
+      nav.toc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 20px;
+      }
+
+      nav.toc a {
+        text-decoration: none;
+        color: var(--text);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        transition: border-color 0.15s ease, background 0.15s ease;
+      }
+
+      nav.toc a:hover {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+
+      section {
+        margin-top: 32px;
+      }
+
+      h2 {
+        font-size: 1.35rem;
+        margin: 0 0 14px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      h3 {
+        font-size: 1.05rem;
+        margin: 18px 0 8px;
+      }
+
+      p {
+        margin: 0 0 12px;
+      }
+
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 16px;
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 16px;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 18px 20px;
+      }
+
+      .card h3 {
+        margin-top: 0;
+      }
+
+      .alert {
+        border-radius: var(--radius);
+        padding: 16px 18px;
+        margin: 16px 0;
+        border: 1px solid;
+      }
+
+      .alert-amber {
+        background: var(--amber-soft);
+        border-color: rgba(245, 158, 11, 0.35);
+      }
+
+      .alert-red {
+        background: var(--red-soft);
+        border-color: rgba(239, 68, 68, 0.35);
+      }
+
+      .alert-blue {
+        background: var(--accent-soft);
+        border-color: rgba(59, 130, 246, 0.35);
+      }
+
+      .alert strong {
+        display: block;
+        margin-bottom: 4px;
+      }
+
+      .diagram-wrap {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 18px;
+        overflow-x: auto;
+      }
+
+      .diagram-wrap svg {
+        width: 100%;
+        min-width: 820px;
+        height: auto;
+        display: block;
+      }
+
+      .code-wrap {
+        position: relative;
+        margin: 10px 0 14px;
+      }
+
+      pre {
+        margin: 0;
+        background: var(--code-bg);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px 16px;
+        padding-right: 84px;
+        overflow-x: auto;
+        font-family: var(--mono);
+        font-size: 13px;
+        line-height: 1.5;
+        color: #dbe4f0;
+      }
+
+      code {
+        font-family: var(--mono);
+        font-size: 0.9em;
+        background: rgba(255, 255, 255, 0.06);
+        padding: 2px 5px;
+        border-radius: 5px;
+      }
+
+      pre code {
+        background: transparent;
+        padding: 0;
+        font-size: inherit;
+      }
+
+      .copy-btn {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 4px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+
+      .copy-btn:hover {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+
+      .copy-btn.copied {
+        border-color: var(--green);
+        background: var(--green-soft);
+        color: #86efac;
+      }
+
+      .progress-bar-wrap {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 16px 20px;
+        margin-bottom: 18px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .progress-track {
+        flex: 1 1 260px;
+        height: 10px;
+        background: var(--code-bg);
+        border-radius: 999px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, var(--accent), var(--green));
+        transition: width 0.2s ease;
+      }
+
+      .reset-btn {
+        background: transparent;
+        color: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .reset-btn:hover {
+        color: var(--text);
+        border-color: var(--muted);
+      }
+
+      .step-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 18px 20px;
+        margin-bottom: 14px;
+        transition: border-color 0.15s ease, opacity 0.15s ease;
+      }
+
+      .step-card.done {
+        border-color: rgba(16, 185, 129, 0.45);
+        background: linear-gradient(180deg, rgba(16, 185, 129, 0.05) 0%, var(--surface) 100%);
+      }
+
+      .step-header {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        cursor: pointer;
+      }
+
+      .step-header input[type="checkbox"] {
+        margin-top: 4px;
+        width: 18px;
+        height: 18px;
+        accent-color: var(--green);
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .step-title {
+        font-size: 1.05rem;
+        font-weight: 700;
+        margin: 0;
+      }
+
+      .step-tag {
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        margin-left: 8px;
+        vertical-align: middle;
+        background: var(--surface-2);
+        color: var(--muted);
+        border: 1px solid var(--border);
+      }
+
+      .step-body {
+        margin-top: 12px;
+        padding-left: 30px;
+      }
+
+      ul {
+        margin: 6px 0 12px;
+        padding-left: 20px;
+      }
+
+      li {
+        margin-bottom: 5px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+        font-size: 14px;
+      }
+
+      th, td {
+        text-align: left;
+        padding: 11px 14px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+
+      th {
+        background: var(--surface-2);
+        font-weight: 600;
+      }
+
+      tr:last-child td {
+        border-bottom: none;
+      }
+
+      .muted {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header class="hero">
+        <div class="badge-row">
+          <span class="badge badge-blue">Caddy v2 (Edge Compartido)</span>
+          <span class="badge badge-green">Red Docker Externa: caddy</span>
+          <span class="badge badge-amber">Cero puertos por proyecto</span>
+        </div>
+        <h1>Despliegue en VPS: <code>facturas-bot</code> detrás de Caddy</h1>
+        <p class="subtitle">
+          Arquitectura multi-proyecto donde un único compose de <strong>Caddy</strong> en el VPS recibe todo el tráfico HTTPS (puertos <code>80</code> y <code>443</code>), emite y renueva certificados Let's Encrypt automáticamente y enruta cada dominio por nombre de servicio dentro de la red Docker <code>caddy</code>. Sin archivos <code>.conf</code> de Nginx ni tablas de puertos que recordar.
+        </p>
+        <nav class="toc">
+          <a href="#arquitectura">1. Por qué esta arquitectura</a>
+          <a href="#diagrama">2. Diagrama completo del VPS</a>
+          <a href="#seguridad">3. Flujo de requests y seguridad</a>
+          <a href="#checklist">4. Qué falta hacer en el VPS</a>
+          <a href="#operacion">5. Operación diaria y más proyectos</a>
+        </nav>
+      </header>
+
+      <section id="arquitectura">
+        <h2>1. Por qué esta arquitectura es óptima para tu VPS</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Un solo Caddyfile mínimo</h3>
+            <p class="muted">
+              Cada proyecto en tu VPS necesita solo <strong>4 líneas</strong> en el <code>Caddyfile</code> central (dominio + <code>reverse_proxy &lt;alias&gt;:80</code>). Caddy maneja HTTP→HTTPS (<code>308</code>), TLS 1.2/1.3, HTTP/3 y renovación ACME automática sin Certbot separado.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Cero colisiones de puertos</h3>
+            <p class="muted">
+              Ningún proyecto publica puertos en el host (<code>ports:</code> queda vacío en <code>docker-compose.prod.yml</code>). Caddy habla con el contenedor <code>web</code> de <code>facturas-bot</code> usando el alias DNS <code>facturas-web:80</code> sobre la red externa <code>caddy</code>.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Sin montar <code>docker.sock</code></h3>
+            <p class="muted">
+              Se usa <code>caddy:2-alpine</code> oficial con <code>Caddyfile</code> explícito (sin proxies que lean el socket de Docker). Así Caddy no tiene permisos de root sobre el daemon de Docker del VPS. Recargás cambios con un comando sin downtime.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="diagrama">
+        <h2>2. Diagrama completo de infraestructura en el VPS</h2>
+        <p class="muted">
+          Todo lo que está dentro de <code>facturas-bot</code> queda aislado en su red privada <code>default</code>; únicamente el contenedor <code>web</code> se asoma a la red compartida <code>caddy</code>.
+        </p>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 980 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagrama de infraestructura en el VPS con Caddy y facturas-bot">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#60a5fa" />
+              </marker>
+              <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399" />
+              </marker>
+              <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24" />
+              </marker>
+            </defs>
+
+            <!-- VPS outer box -->
+            <rect x="165" y="16" width="800" height="528" rx="16" fill="#131720" stroke="#2c3342" stroke-width="2" />
+            <text x="185" y="42" fill="#e6ebf2" font-size="14" font-weight="700">VPS Linux (Docker Engine + Firewall UFW: 22, 80/tcp, 443/tcp+udp)</text>
+
+            <!-- Internet -->
+            <rect x="15" y="135" width="125" height="120" rx="12" fill="#1e232d" stroke="#3b82f6" stroke-width="1.5" />
+            <text x="77" y="166" text-anchor="middle" fill="#e6ebf2" font-size="13" font-weight="700">Internet</text>
+            <text x="77" y="188" text-anchor="middle" fill="#98a3b6" font-size="11">Celulares / PC</text>
+            <text x="77" y="208" text-anchor="middle" fill="#7cb3ff" font-size="11">HTTPS :443</text>
+            <text x="77" y="226" text-anchor="middle" fill="#98a3b6" font-size="11">HTTP :80 → 308</text>
+
+            <!-- Edge Caddy Compose -->
+            <rect x="185" y="64" width="215" height="260" rx="12" fill="#171e2c" stroke="#3b82f6" stroke-width="1.5" />
+            <text x="200" y="88" fill="#7cb3ff" font-size="12" font-weight="700">Compose Global: /srv/caddy</text>
+            <rect x="200" y="102" width="185" height="125" rx="8" fill="#101520" stroke="#3b82f6" stroke-opacity="0.5" />
+            <text x="292" y="124" text-anchor="middle" fill="#e6ebf2" font-size="13" font-weight="700">caddy:2-alpine</text>
+            <text x="292" y="144" text-anchor="middle" fill="#98a3b6" font-size="11">Puertos host: 80, 443</text>
+            <text x="292" y="162" text-anchor="middle" fill="#98a3b6" font-size="11">TLS Let's Encrypt auto</text>
+            <text x="292" y="180" text-anchor="middle" fill="#98a3b6" font-size="11">HSTS + limpia X-Forwarded-For</text>
+            <text x="292" y="198" text-anchor="middle" fill="#5eead4" font-size="11">Sin docker.sock</text>
+
+            <rect x="200" y="240" width="185" height="68" rx="8" fill="#101520" stroke="#2c3342" />
+            <text x="292" y="261" text-anchor="middle" fill="#e6ebf2" font-size="11" font-weight="600">Volúmenes + Config</text>
+            <text x="292" y="279" text-anchor="middle" fill="#98a3b6" font-size="10">./Caddyfile (ro)</text>
+            <text x="292" y="295" text-anchor="middle" fill="#98a3b6" font-size="10">caddy_data (/data) + caddy_config</text>
+
+            <!-- Shared external network: caddy -->
+            <rect x="422" y="64" width="120" height="456" rx="12" fill="rgba(16,185,129,0.08)" stroke="#10b981" stroke-dasharray="6 4" stroke-width="1.5" />
+            <text x="482" y="88" text-anchor="middle" fill="#5eead4" font-size="12" font-weight="700">Red externa</text>
+            <text x="482" y="105" text-anchor="middle" fill="#5eead4" font-size="13" font-weight="700">caddy</text>
+            <text x="482" y="128" text-anchor="middle" fill="#98a3b6" font-size="10">Solo entrypoints</text>
+            <text x="482" y="142" text-anchor="middle" fill="#98a3b6" font-size="10">HTTP :80 internos</text>
+
+            <!-- Other projects box -->
+            <rect x="185" y="346" width="215" height="174" rx="12" fill="#171a21" stroke="#2c3342" />
+            <text x="200" y="370" fill="#cbd5e1" font-size="12" font-weight="700">Otros proyectos en el VPS</text>
+            <rect x="200" y="384" width="185" height="54" rx="8" fill="#10141c" stroke="#2c3342" />
+            <text x="292" y="405" text-anchor="middle" fill="#e6ebf2" font-size="12" font-weight="600">proyecto-b-web:80</text>
+            <text x="292" y="423" text-anchor="middle" fill="#98a3b6" font-size="10">app2.tudominio.com</text>
+            <rect x="200" y="450" width="185" height="54" rx="8" fill="#10141c" stroke="#2c3342" />
+            <text x="292" y="471" text-anchor="middle" fill="#e6ebf2" font-size="12" font-weight="600">proyecto-c-web:80</text>
+            <text x="292" y="489" text-anchor="middle" fill="#98a3b6" font-size="10">app3.tudominio.com</text>
+
+            <!-- Facturas-bot compose -->
+            <rect x="564" y="64" width="382" height="456" rx="12" fill="#171a21" stroke="#a855f7" stroke-width="1.5" />
+            <text x="580" y="88" fill="#d8b4fe" font-size="12" font-weight="700">Compose: facturas-bot (docker-compose.prod.yml)</text>
+            <text x="580" y="105" fill="#98a3b6" font-size="11">Red privada: facturas-bot_default · Cero puertos publicados en el host</text>
+
+            <!-- web -->
+            <rect x="580" y="122" width="166" height="118" rx="9" fill="#101520" stroke="#10b981" stroke-width="1.5" />
+            <text x="663" y="143" text-anchor="middle" fill="#5eead4" font-size="13" font-weight="700">web (nginx HTTP)</text>
+            <text x="663" y="160" text-anchor="middle" fill="#98a3b6" font-size="10">Alias: facturas-web:80</text>
+            <text x="663" y="177" text-anchor="middle" fill="#98a3b6" font-size="10">Sirve React dist/ (SPA)</text>
+            <text x="663" y="193" text-anchor="middle" fill="#98a3b6" font-size="10">/api/uploads: 75MB, 120s</text>
+            <text x="663" y="209" text-anchor="middle" fill="#98a3b6" font-size="10">/api/auth/login: 10r/m</text>
+            <text x="663" y="225" text-anchor="middle" fill="#fca5a5" font-size="10">/uploads/* → 404</text>
+
+            <!-- backend -->
+            <rect x="768" y="122" width="162" height="118" rx="9" fill="#101520" stroke="#3b82f6" stroke-width="1.5" />
+            <text x="849" y="143" text-anchor="middle" fill="#7cb3ff" font-size="13" font-weight="700">backend (NestJS)</text>
+            <text x="849" y="161" text-anchor="middle" fill="#98a3b6" font-size="10">Puerto interno :3000</text>
+            <text x="849" y="178" text-anchor="middle" fill="#98a3b6" font-size="10">Solo lee JWT_SECRET</text>
+            <text x="849" y="195" text-anchor="middle" fill="#98a3b6" font-size="10">Usuario node (UID 1000)</text>
+            <text x="849" y="212" text-anchor="middle" fill="#98a3b6" font-size="10">Health: /api/auth/me=401</text>
+            <text x="849" y="228" text-anchor="middle" fill="#98a3b6" font-size="10">CLI: users-cli.js</text>
+
+            <!-- db -->
+            <rect x="580" y="274" width="166" height="108" rx="9" fill="#101520" stroke="#f59e0b" stroke-width="1.5" />
+            <text x="663" y="295" text-anchor="middle" fill="#fcd34d" font-size="13" font-weight="700">db (Postgres 17)</text>
+            <text x="663" y="313" text-anchor="middle" fill="#98a3b6" font-size="10">Solo red privada :5432</text>
+            <text x="663" y="330" text-anchor="middle" fill="#98a3b6" font-size="10">Volumen: db-data</text>
+            <text x="663" y="347" text-anchor="middle" fill="#98a3b6" font-size="10">Health: pg_isready</text>
+
+            <!-- worker -->
+            <rect x="768" y="274" width="162" height="108" rx="9" fill="#101520" stroke="#a855f7" stroke-width="1.5" />
+            <text x="849" y="295" text-anchor="middle" fill="#d8b4fe" font-size="13" font-weight="700">worker (Extracción)</text>
+            <text x="849" y="313" text-anchor="middle" fill="#98a3b6" font-size="10">node dist/worker.js</text>
+            <text x="849" y="330" text-anchor="middle" fill="#98a3b6" font-size="10">ANTHROPIC_API_KEY</text>
+            <text x="849" y="347" text-anchor="middle" fill="#98a3b6" font-size="10">RESTAURANT_CUIT</text>
+            <text x="849" y="364" text-anchor="middle" fill="#98a3b6" font-size="10">Sin JWT_SECRET</text>
+
+            <!-- uploads volume + migrate -->
+            <rect x="580" y="408" width="166" height="92" rx="9" fill="#101520" stroke="#2c3342" />
+            <text x="663" y="432" text-anchor="middle" fill="#e6ebf2" font-size="12" font-weight="700">migrate (--profile ops)</text>
+            <text x="663" y="452" text-anchor="middle" fill="#98a3b6" font-size="10">Efímero por deploy</text>
+            <text x="663" y="470" text-anchor="middle" fill="#98a3b6" font-size="10">prisma migrate deploy</text>
+
+            <rect x="768" y="408" width="162" height="92" rx="9" fill="#101520" stroke="#10b981" stroke-opacity="0.6" />
+            <text x="849" y="432" text-anchor="middle" fill="#5eead4" font-size="12" font-weight="700">Volumen uploads-data</text>
+            <text x="849" y="452" text-anchor="middle" fill="#98a3b6" font-size="10">/data/uploads (0700)</text>
+            <text x="849" y="470" text-anchor="middle" fill="#98a3b6" font-size="10">Compartido backend+worker</text>
+            <text x="849" y="486" text-anchor="middle" fill="#fca5a5" font-size="10">web NO lo monta</text>
+
+            <!-- Arrows -->
+            <line x1="140" y1="185" x2="196" y2="185" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow)" />
+            <line x1="385" y1="168" x2="576" y2="168" stroke="#34d399" stroke-width="2.2" marker-end="url(#arrow-green)" />
+            <line x1="385" y1="410" x2="435" y2="410" stroke="#98a3b6" stroke-width="1.5" stroke-dasharray="4 3" />
+            <line x1="385" y1="477" x2="435" y2="477" stroke="#98a3b6" stroke-width="1.5" stroke-dasharray="4 3" />
+            <line x1="746" y1="181" x2="764" y2="181" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow)" />
+            <line x1="768" y1="226" x2="746" y2="294" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrow-amber)" />
+            <line x1="768" y1="328" x2="750" y2="328" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrow-amber)" />
+            <line x1="663" y1="408" x2="663" y2="386" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrow-amber)" />
+            <line x1="888" y1="240" x2="888" y2="404" stroke="#34d399" stroke-width="1.5" stroke-dasharray="4 3" />
+            <line x1="849" y1="382" x2="849" y2="404" stroke="#34d399" stroke-width="1.5" stroke-dasharray="4 3" />
+          </svg>
+        </div>
+      </section>
+
+      <section id="seguridad">
+        <h2>3. Responsabilidades por capa y modelo de seguridad</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Capa</th>
+              <th>Qué hace</th>
+              <th>Por qué importa</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Caddy (borde VPS)</strong></td>
+              <td>Termina TLS 1.2/1.3 (Let's Encrypt automático), redirige HTTP→HTTPS (<code>308</code>), agrega <code>Strict-Transport-Security</code> y reenvía tráfico hacia <code>facturas-web:80</code>.</td>
+              <td>Caddy v2 limpia cabeceras <code>X-Forwarded-For</code> no confiables por defecto: un atacante no puede falsificar su IP para saltarse el rate-limit.</td>
+            </tr>
+            <tr>
+              <td><strong><code>web</code> (Nginx HTTP interno)</strong></td>
+              <td>Sirve el SPA compilado (<code>/index.html</code> <code>no-cache</code>, <code>/assets/*</code> <code>immutable</code>), reenvía <code>/api/*</code> a <code>backend:3000</code>, aplica rate limit en <code>/api/auth/login</code> (10 req/min + burst 10), habilita <code>75m</code> / <code>120s</code> solo en <code>/api/uploads</code> y devuelve <code>404</code> en <code>/uploads/*</code>.</td>
+              <td>Usa <code>set_real_ip_from</code> para leer la IP real que entrega Caddy y no duplica HSTS ni expone fotos estáticas.</td>
+            </tr>
+            <tr>
+              <td><strong><code>backend</code> + <code>worker</code></strong></td>
+              <td>Corren como usuario no-root <code>node</code> (UID/GID 1000) con la misma imagen runtime. <code>backend</code> solo recibe <code>JWT_SECRET</code>; <code>worker</code> solo recibe <code>ANTHROPIC_API_KEY</code>, <code>LLM_MODEL</code> y <code>RESTAURANT_CUIT</code>.</td>
+              <td>Aislamiento de secretos: una vulnerabilidad en la API HTTP no expone la API key de Anthropic; ambos comparten archivos <code>0600</code> en <code>uploads-data</code>.</td>
+            </tr>
+            <tr>
+              <td><strong><code>db</code> + <code>migrate</code></strong></td>
+              <td>Postgres 17 vive exclusivamente en la red privada del proyecto sin puertos publicados. <code>migrate</code> corre manualmente bajo el perfil <code>ops</code>.</td>
+              <td>Nunca corren migraciones implícitas al reiniciar el backend; la base no es alcanzable desde Caddy ni desde otros proyectos del VPS.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="alert alert-amber">
+          <strong>Importante: backups off-VPS pendientes (decisión MVP)</strong>
+          Los backups nocturnos (<code>pg_dump</code> + copia de <code>uploads-data</code> fuera del VPS) quedaron diferidos fuera del MVP. Los datos viven en los volúmenes Docker <code>db-data</code> y <code>uploads-data</code> en el disco del VPS. <strong>Nunca ejecutes <code>docker compose ... down -v</code> en producción</strong> porque <code>-v</code> borra ambos volúmenes de forma permanente.
+        </div>
+      </section>
+
+      <section id="checklist">
+        <h2>4. Qué falta hacer en el VPS para terminar el setup</h2>
+        <p class="muted">
+          Checklist interactivo: marcá cada paso a medida que lo completás en el servidor (el progreso se guarda en este navegador).
+        </p>
+
+        <div class="progress-bar-wrap">
+          <div style="font-weight: 700; min-width: 170px;">
+            Progreso: <span id="progress-label">0 / 8</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+          <button type="button" class="reset-btn" id="reset-progress">Reiniciar checklist</button>
+        </div>
+
+        <article class="step-card" data-step="step-1">
+          <label class="step-header">
+            <input type="checkbox" />
+            <div>
+              <span class="step-title">1. Configurar DNS y Firewall del VPS</span>
+              <span class="step-tag">Red</span>
+            </div>
+          </label>
+          <div class="step-body">
+            <ul>
+              <li>En tu proveedor DNS, creá un registro <code>A</code> (y <code>AAAA</code> si usás IPv6) apuntando tu subdominio (ej. <code>facturas.tudominio.com</code>) a la IP pública del VPS.</li>
+              <li>Verificá que el firewall del VPS (UFW y security group del proveedor) permita <code>80/tcp</code>, <code>443/tcp</code> y <code>443/udp</code> (HTTP/3), además de tu puerto SSH.</li>
+            </ul>
+            <div class="code-wrap">
+              <pre><code>sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw allow 443/udp
+sudo ufw status</code></pre>
+            </div>
+          </div>
+        </article>
+
+        <article class="step-card" data-step="step-2">
+          <label class="step-header">
+            <input type="checkbox" />
+            <div>
+              <span class="step-title">2. Migrar tus otros sitios desde Nginx del host hacia Caddy</span>
+              <span class="step-tag">Transición</span>
+            </div>
+          </label>
+          <div class="step-body">
+            <div class="alert alert-red" style="margin-top: 0;">
+              <strong>Cuidado antes de levantar Caddy</strong>
+              Hoy tenés Nginx corriendo en el VPS ocupando los puertos <code>80</code> y <code>443</code>. Caddy necesita esos mismos puertos, así que primero anotá los dominios/puertos de tus otros composes actuales, pasalos al nuevo <code>Caddyfile</code> (conectándolos a la red <code>caddy</code> o temporalmente apuntando a <code>host.docker.internal:&lt;puerto&gt;</code> si no querés tocar sus composes todavía) y recién ahí frená Nginx.
+            </div>
+            <div class="code-wrap">
+              <pre><code># 1) Revisá qué sitios sirve hoy tu Nginx en el VPS:
+ls -la /etc/nginx/sites-enabled/
+sudo grep -rnE "server_name|proxy_pass" /etc/nginx/sites-enabled/
+
+# 2) Cuando tengas el Caddyfile listo con todos tus sitios:
+sudo systemctl disable --now nginx</code></pre>
+            </div>
+          </div>
+        </article>
+
+        <article class="step-card" data-step="step-3">
+          <label class="step-header">
+            <input type="checkbox" />
+            <div>
+              <span class="step-title">3. Crear la red externa <code>caddy</code> y levantar el compose global de Caddy</span>
+              <span class="step-tag">Una sola vez</span>
+            </div>
+          </label>
+          <div class="step-body">
+            <p>Creá una carpeta para el proxy compartido en el VPS (por ejemplo <code>/srv/caddy</code>) usando los templates de <code>deploy/caddy/</code> del repo:</p>
+            <div class="code-wrap">
+              <pre><code>docker network create caddy
+sudo mkdir -p /srv/caddy &amp;&amp; sudo chown "$USER":"$USER" /srv/caddy
+cd /srv/caddy</code></pre>
+            </div>
+            <p>Creá <code>/srv/caddy/docker-compose.yml</code>:</p>
+            <div class="code-wrap">
+              <pre><code>x-logging: &amp;default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - caddy
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  caddy:
+    external: true
+    name: caddy</code></pre>
+            </div>
+            <p>Creá <code>/srv/caddy/Caddyfile</code> (reemplazando dominio y email reales):</p>
+            <div class="code-wrap">
+              <pre><code>{
+	email tu-email@tudominio.com
+}
+
+(hsts) {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}
+
+facturas.tudominio.com {
+	import hsts
+	reverse_proxy facturas-web:80
+}
+
+http:// {
+	respond 404
+}</code></pre>
+            </div>
+            <div class="code-wrap">
+              <pre><code>cd /srv/caddy &amp;&amp; docker compose up -d</code></pre>
+            </div>
+          </div>
+        </article>
+
+        <article class="step-card" data-step="step-4">
+          <label class="step-header">
+            <input type="checkbox" />
+            <div>
+              <span class="step-title">4. Clonar/actualizar <code>facturas-bot</code> y configurar <code>.env.production</code></span>
+              <span class="step-tag">Secretos</span>
+            </div>
+          </label>
+          <div class="step-body">
+            <p>Cloná el repo en el VPS (por ej. <code>/srv/apps/facturas-bot</code>) en la rama <code>main</code>, copiá el template y generá los secretos:</p>
+            <div class="code-wrap">
+              <pre><code>cd /srv/apps/facturas-bot
+cp .env.production.example .env.production
+chmod 600 .env.production
+
+# Generá valores seguros para pegar en .env.production:
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+echo "JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')"</code></pre>
+            </div>
+            <p>Completá en <code>.env.production</code>:</p>
+            <ul>
+              <li><code>POSTGRES_USER</code>, <code>POSTGRES_PASSWORD</code>, <code>POSTGRES_DB</code></li>
+              <li><code>JWT_SECRET</code></li>
+              <li><code>ANTHROPIC_API_KEY</code> (tu API key de Anthropic)</li>
+              <li><code>LLM_MODEL=claude-haiku-5-5</code></li>
+              <li><code>RESTAURANT_CUIT=&lt;TU_CUIT_11_DIGITOS&gt;</code> (11 dígitos sin guiones del restaurante)</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="step-card" data-step="step-5">
+          <label class="step-header">
+            <input type="checkbox" />
+            <div>
+              <span class="step-title">5. Levantar Postgres, correr migraciones explícitas y arrancar el stack</span>
+              <span class="step-tag">Deploy</span>
+            </div>
+          </label>
+          <div class="step-body">
+            <div class="code-wrap">
+              <pre><code>cd /srv/apps/facturas-bot
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d db
+docker compose -f docker-compose.prod.yml --env-file .env.production --profile ops run --rm --build migrate
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build</code></pre>
+            </div>
+            <p class="muted">Verificá que <code>db</code>, <code>backend</code>, <code>worker</code> y <code>web</code> estén arriba y saludables con <code>docker compose -f docker-compose.prod.yml --env-file .env.production ps</code>.</p>
+          </div>
+        </article>
+
+        <article class="step-card" data-step="step-6">
+          <label class="step-header">
+            <input type="checkbox" />
+            <div>
+              <span class="step-title">6. Recargar Caddy y verificar la emisión automática del certificado TLS</span>
+              <span class="step-tag">HTTPS</span>
+            </div>
+          </label>
+          <div class="step-body">
+            <div class="code-wrap">
+              <pre><code>cd /srv/caddy
+docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+docker compose logs -f --tail=50 caddy</code></pre>
+            </div>
+            <p class="muted">Al llegar el primer request HTTPS (o en cuanto arranca con el dominio en el Caddyfile), Caddy obtiene y guarda el certificado de Let's Encrypt en <code>caddy_data</code>.</p>
+          </div>
+        </article>
+
+        <article class="step-card" data-step="step-7">
+          <label class="step-header">
+            <input type="checkbox" />
+            <div>
+              <span class="step-title">7. Crear el primer usuario administrador en producción</span>
+              <span class="step-tag">Cuentas</span>
+            </div>
+          </label>
+          <div class="step-body">
+            <p>El script corre compilado dentro del contenedor <code>backend</code> (pide contraseña oculta de al menos 12 caracteres):</p>
+            <div class="code-wrap">
+              <pre><code>cd /srv/apps/facturas-bot
+docker compose -f docker-compose.prod.yml --env-file .env.production exec backend \
+  npm run user:create:prod -- --email ana@tudominio.com --name Ana --role admin</code></pre>
+            </div>
+          </div>
+        </article>
+
+        <article class="step-card" data-step="step-8">
+          <label class="step-header">
+            <input type="checkbox" />
+            <div>
+              <span class="step-title">8. Ejecutar el smoke test de punta a punta</span>
+              <span class="step-tag">Verificación</span>
+            </div>
+          </label>
+          <div class="step-body">
+            <p>Script read-only que verifica redirect HTTP→HTTPS, headers de seguridad sin duplicar, bloqueo de <code>/uploads/*</code>, login, cookie <code>Secure; HttpOnly; SameSite=Strict</code> y logout (sin crear documentos ni llamar a Anthropic):</p>
+            <div class="code-wrap">
+              <pre><code>cd /srv/apps/facturas-bot
+./deploy/smoke.sh --domain facturas.tudominio.com --email ana@tudominio.com</code></pre>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="operacion">
+        <h2>5. Operación diaria y cómo sumar futuros proyectos</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Actualizar <code>facturas-bot</code> en próximos deploys</h3>
+            <div class="code-wrap">
+              <pre><code>cd /srv/apps/facturas-bot
+git pull origin main
+docker compose -f docker-compose.prod.yml --env-file .env.production --profile ops run --rm --build migrate
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+./deploy/smoke.sh --domain facturas.tudominio.com</code></pre>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Gestión de usuarios en producción</h3>
+            <div class="code-wrap">
+              <pre><code># Resetear contraseña (cierra sesiones previas):
+docker compose -f docker-compose.prod.yml --env-file .env.production exec backend \
+  npm run user:reset-password:prod -- --email ana@tudominio.com
+
+# Deshabilitar usuario (nunca se borran):
+docker compose -f docker-compose.prod.yml --env-file .env.production exec backend \
+  npm run user:disable:prod -- --email ana@tudominio.com</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+          <h3>Cómo sumar otro proyecto al mismo VPS (sin recordar puertos)</h3>
+          <p class="muted">
+            En el <code>docker-compose.yml</code> del otro proyecto, conectás su contenedor web a la red externa <code>caddy</code> con un alias único (ej. <code>mi-otra-app</code>) sin publicar <code>ports:</code>, agregás 4 líneas en <code>/srv/caddy/Caddyfile</code> y recargás Caddy:
+          </p>
+          <div class="code-wrap">
+            <pre><code># En /srv/caddy/Caddyfile:
+otra-app.tudominio.com {
+	import hsts
+	reverse_proxy mi-otra-app:80
+}
+
+# Aplicar sin cortar conexiones activas:
+cd /srv/caddy &amp;&amp; docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile</code></pre>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      (function () {
+        const STORAGE_KEY = 'facturas-bot-vps-checklist-v1';
+
+        function loadState() {
+          try {
+            return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          } catch {
+            return {};
+          }
+        }
+
+        function saveState(state) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          } catch {
+            // Ignore storage quota / private mode errors
+          }
+        }
+
+        const cards = Array.from(document.querySelectorAll('.step-card[data-step]'));
+        const progressLabel = document.getElementById('progress-label');
+        const progressFill = document.getElementById('progress-fill');
+        const resetBtn = document.getElementById('reset-progress');
+        let state = loadState();
+
+        function renderProgress() {
+          const done = cards.filter((c) => c.querySelector('input[type="checkbox"]').checked).length;
+          const total = cards.length;
+          progressLabel.textContent = done + ' / ' + total;
+          progressFill.style.width = total ? Math.round((done / total) * 100) + '%' : '0%';
+        }
+
+        cards.forEach((card) => {
+          const id = card.getAttribute('data-step');
+          const checkbox = card.querySelector('input[type="checkbox"]');
+          checkbox.checked = Boolean(state[id]);
+          card.classList.toggle('done', checkbox.checked);
+
+          checkbox.addEventListener('change', () => {
+            state[id] = checkbox.checked;
+            card.classList.toggle('done', checkbox.checked);
+            saveState(state);
+            renderProgress();
+          });
+        });
+
+        resetBtn.addEventListener('click', () => {
+          state = {};
+          saveState(state);
+          cards.forEach((card) => {
+            const checkbox = card.querySelector('input[type="checkbox"]');
+            checkbox.checked = false;
+            card.classList.remove('done');
+          });
+          renderProgress();
+        });
+
+        renderProgress();
+
+        document.querySelectorAll('.code-wrap').forEach((wrap) => {
+          const pre = wrap.querySelector('pre');
+          if (!pre) return;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'copy-btn';
+          btn.textContent = 'Copiar';
+          btn.addEventListener('click', async () => {
+            const text = pre.innerText;
+            try {
+              await navigator.clipboard.writeText(text);
+              btn.textContent = 'Copiado';
+              btn.classList.add('copied');
+              setTimeout(() => {
+                btn.textContent = 'Copiar';
+                btn.classList.remove('copied');
+              }, 1600);
+            } catch {
+              btn.textContent = 'Error';
+            }
+          });
+          wrap.appendChild(btn);
+        });
+      })();
+    </script>
+  </body>
+</html>

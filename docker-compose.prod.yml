@@ -87,7 +87,7 @@ services:
     volumes:
       - uploads-data:/data/uploads
 
-  nginx:
+  web:
     build:
       context: .
       dockerfile: nginx/Dockerfile
@@ -96,37 +96,23 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    ports:
-      - "${HTTP_PORT:-80}:80"
-      - "${HTTPS_PORT:-443}:443"
-    environment:
-      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN is required}
-    volumes:
-      - certbot-www:/var/www/certbot:ro
-      - certbot-conf:/etc/letsencrypt:ro
-
-  certbot:
-    image: certbot/certbot:v3.2.0
-    restart: unless-stopped
-    logging: *default-logging
-    volumes:
-      - certbot-www:/var/www/certbot
-      - certbot-conf:/etc/letsencrypt
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |
-        PID=""
-        trap 'if [ -n "$$PID" ]; then kill "$$PID" 2>/dev/null || true; fi; exit 0' TERM INT
-        while :; do
-          certbot renew --webroot -w /var/www/certbot --quiet
-          sleep 12h &
-          PID=$$!
-          wait "$$PID" || exit 0
-        done
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      default: {}
+      caddy:
+        aliases:
+          - ${WEB_NETWORK_ALIAS:-facturas-web}
 
 volumes:
   db-data:
   uploads-data:
-  certbot-www:
-  certbot-conf:
+
+networks:
+  caddy:
+    external: true
+    name: ${CADDY_NETWORK:-caddy}

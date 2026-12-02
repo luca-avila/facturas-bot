@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 COMPOSE_FILE="${ROOT_DIR}/docker-compose.prod.yml"
 PROJECT="facturas-prod-verify"
+CADDY_NET="facturas-caddy-verify"
+CADDY_CONTAINER="facturas-caddy-proxy-verify"
 APP_DOMAIN="facturas.verify.local"
 HTTP_PORT="${VERIFY_HTTP_PORT:-18080}"
 HTTPS_PORT="${VERIFY_HTTPS_PORT:-18443}"
@@ -14,13 +16,16 @@ RESTAURANT_TEST_CUIT="30000000112"
 
 TMPDIR="$(mktemp -d)"
 ENV_FILE="${TMPDIR}/.env.verify"
+CADDYFILE="${TMPDIR}/Caddyfile"
 
 cleanup() {
   local exit_code=$?
   set +e
+  docker rm -f "$CADDY_CONTAINER" >/dev/null 2>&1
   if [ -f "$ENV_FILE" ]; then
     docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" --profile ops down -v --remove-orphans >/dev/null 2>&1
   fi
+  docker network rm "$CADDY_NET" >/dev/null 2>&1
   rm -rf "$TMPDIR"
   exit "$exit_code"
 }
@@ -64,15 +69,12 @@ CURL_HTTPS=(
   --resolve "${APP_DOMAIN}:${HTTP_PORT}:127.0.0.1"
   --resolve "${APP_DOMAIN}:${HTTPS_PORT}:127.0.0.1"
 )
-HTTP_BASE="http://${APP_DOMAIN}:${HTTP_PORT}"
 HTTPS_BASE="https://${APP_DOMAIN}:${HTTPS_PORT}"
 
 POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 JWT_SECRET="$(openssl rand -base64 48 | tr -d '\n')"
 
 cat > "$ENV_FILE" <<EOF
-APP_DOMAIN=${APP_DOMAIN}
-CERTBOT_EMAIL=verify@example.com
 POSTGRES_USER=facturas_verify
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 POSTGRES_DB=facturas_verify
@@ -80,16 +82,41 @@ JWT_SECRET=${JWT_SECRET}
 ANTHROPIC_API_KEY=sk-ant-verify-dummy-never-called
 LLM_MODEL=claude-haiku-5-5
 RESTAURANT_CUIT=${RESTAURANT_TEST_CUIT}
-HTTP_PORT=${HTTP_PORT}
-HTTPS_PORT=${HTTPS_PORT}
+CADDY_NETWORK=${CADDY_NET}
+WEB_NETWORK_ALIAS=facturas-web
 EOF
 chmod 600 "$ENV_FILE"
 
-echo "==> 1. Building production images..."
-compose --profile ops build backend worker migrate nginx
+cat > "$CADDYFILE" <<EOF
+{
+	admin off
+	http_port ${HTTP_PORT}
+	https_port ${HTTPS_PORT}
+	local_certs
+	skip_install_trust
+}
+
+(hsts) {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}
+
+${APP_DOMAIN} {
+	tls internal
+	import hsts
+	reverse_proxy facturas-web:80
+}
+
+http:// {
+	respond 404
+}
+EOF
+
+echo "==> 1. Creating isolated external Caddy network and building production images..."
+docker network create "$CADDY_NET" >/dev/null
+compose --profile ops build backend worker migrate web
 
 echo "==> 2. Checking image hygiene (no samples, no .env, no devDependencies/tsx in runtime)..."
-for svc in backend migrate nginx; do
+for svc in backend migrate web; do
   IMG="${PROJECT}-${svc}"
   docker run --rm --entrypoint /bin/sh "$IMG" -c '
     if [ -e /app/samples ] || [ -e /samples ] || [ -e /app/.env ] || [ -e /.env ] || [ -e /app/.env.production ] || [ -e /.env.production ]; then
@@ -104,81 +131,43 @@ docker run --rm --entrypoint /bin/sh "${PROJECT}-backend" -c '
     exit 1
   fi
 '
-for bad_domain in "" "../evil" "bad;domain" ".leading.dot"; do
-  if docker run --rm -e "APP_DOMAIN=${bad_domain}" "${PROJECT}-nginx" >/dev/null 2>&1; then
-    fail "nginx entrypoint accepted invalid APP_DOMAIN: '${bad_domain}'"
-  fi
-done
-pass "Built images exclude samples/, .env*, runtime excludes tsx, and nginx rejects invalid APP_DOMAIN"
+pass "Built images exclude samples/, .env*, and runtime excludes tsx"
 
-echo "==> 3. Testing HTTP-only bootstrap mode (before any TLS certificate exists)..."
-compose up -d --no-deps nginx
-
-READY=0
-for _ in $(seq 1 30); do
-  CODE="$("${CURL_HTTPS[@]}" -o /dev/null -w '%{http_code}' "${HTTP_BASE}/" 2>/dev/null || true)"
-  if [ "$CODE" = "503" ]; then
-    READY=1
-    break
-  fi
-  sleep 0.5
-done
-[ "$READY" -eq 1 ] || fail "nginx did not return 503 on / in HTTP-only bootstrap mode (last code: ${CODE:-none})"
-
-LOGIN_CODE="$("${CURL_HTTPS[@]}" -X POST -H "Content-Type: application/json" -d '{"email":"a@b.c","password":"x"}' -o /dev/null -w '%{http_code}' "${HTTP_BASE}/api/auth/login")"
-[ "$LOGIN_CODE" = "503" ] || fail "HTTP-only bootstrap expected 503 on /api/auth/login, got ${LOGIN_CODE}"
-
-ACME_TOKEN="acme-verify-$(openssl rand -hex 8)"
-docker run --rm -v "${PROJECT}_certbot-www:/var/www/certbot" alpine:3.21 /bin/sh -c "
-  mkdir -p /var/www/certbot/.well-known/acme-challenge &&
-  printf '%s' '${ACME_TOKEN}' > /var/www/certbot/.well-known/acme-challenge/verify-token
-"
-ACME_BODY="$("${CURL_HTTPS[@]}" -o "${TMPDIR}/acme" -w '%{http_code}' "${HTTP_BASE}/.well-known/acme-challenge/verify-token")"
-[ "$ACME_BODY" = "200" ] || fail "HTTP-only bootstrap expected 200 on ACME challenge, got ${ACME_BODY}"
-[ "$(cat "${TMPDIR}/acme")" = "$ACME_TOKEN" ] || fail "ACME challenge body mismatch"
-docker run --rm -v "${PROJECT}_certbot-www:/var/www/certbot" alpine:3.21 rm -f /var/www/certbot/.well-known/acme-challenge/verify-token
-pass "HTTP-only bootstrap serves /.well-known/acme-challenge/ and returns 503 for / and /api/auth/login"
-
-echo "==> 4. Provisioning local self-signed TLS certificate into certbot-conf..."
-openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
-  -keyout "${TMPDIR}/privkey.pem" \
-  -out "${TMPDIR}/fullchain.pem" \
-  -subj "/CN=${APP_DOMAIN}" \
-  -addext "subjectAltName=DNS:${APP_DOMAIN}" >/dev/null 2>&1
-
-docker run --rm \
-  -v "${PROJECT}_certbot-conf:/etc/letsencrypt" \
-  -v "${TMPDIR}:/src:ro" \
-  alpine:3.21 /bin/sh -c "
-    mkdir -p /etc/letsencrypt/live/${APP_DOMAIN} &&
-    cp /src/fullchain.pem /etc/letsencrypt/live/${APP_DOMAIN}/fullchain.pem &&
-    cp /src/privkey.pem /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem
-  "
-
-echo "==> 5. Starting db, running explicit migrations, and starting backend, worker, and nginx..."
+echo "==> 3. Starting db, running explicit migrations, starting backend, worker, web, and Caddy..."
 compose up -d db
 compose --profile ops run --rm migrate
-compose up -d db backend worker
-compose restart nginx
+compose up -d db backend worker web
+
+docker run -d \
+  --name "$CADDY_CONTAINER" \
+  --network "$CADDY_NET" \
+  -p "127.0.0.1:${HTTP_PORT}:${HTTP_PORT}" \
+  -p "127.0.0.1:${HTTPS_PORT}:${HTTPS_PORT}" \
+  -v "${CADDYFILE}:/etc/caddy/Caddyfile:ro" \
+  caddy:2-alpine >/dev/null
 
 BACKEND_CID="$(compose ps -q backend)"
 WORKER_CID="$(compose ps -q worker)"
 DB_CID="$(compose ps -q db)"
-NGINX_CID="$(compose ps -q nginx)"
+WEB_CID="$(compose ps -q web)"
 
-HEALTHY=0
-for _ in $(seq 1 40); do
-  STATUS="$(docker inspect -f '{{.State.Health.Status}}' "$BACKEND_CID")"
-  if [ "$STATUS" = "healthy" ]; then
-    HEALTHY=1
-    break
-  fi
-  sleep 1
+for pair in "backend:${BACKEND_CID}" "web:${WEB_CID}"; do
+  svc="${pair%%:*}"
+  cid="${pair#*:}"
+  HEALTHY=0
+  for _ in $(seq 1 40); do
+    STATUS="$(docker inspect -f '{{.State.Health.Status}}' "$cid")"
+    if [ "$STATUS" = "healthy" ]; then
+      HEALTHY=1
+      break
+    fi
+    sleep 1
+  done
+  [ "$HEALTHY" -eq 1 ] || {
+    compose logs "$svc" >&2
+    fail "${svc} container did not become healthy"
+  }
 done
-[ "$HEALTHY" -eq 1 ] || {
-  compose logs backend >&2
-  fail "backend container did not become healthy"
-}
 
 HTTPS_READY=0
 for _ in $(seq 1 30); do
@@ -190,10 +179,11 @@ for _ in $(seq 1 30); do
   sleep 0.5
 done
 [ "$HTTPS_READY" -eq 1 ] || {
-  compose logs nginx >&2
-  fail "nginx did not become ready in HTTPS mode (last code: ${CODE:-none})"
+  docker logs "$CADDY_CONTAINER" >&2 || true
+  compose logs web >&2
+  fail "Caddy -> web did not become ready in HTTPS mode (last code: ${CODE:-none})"
 }
-pass "Explicit migrate succeeded, backend healthcheck (401 on /api/auth/me) is healthy, and nginx is serving HTTPS"
+pass "Explicit migrate succeeded, backend and web healthchecks are healthy, and Caddy serves HTTPS"
 
 sleep 2
 WORKER_STATE="$(docker inspect -f '{{.State.Status}}' "$WORKER_CID")"
@@ -204,13 +194,30 @@ WORKER_RESTARTS="$(docker inspect -f '{{.RestartCount}}' "$WORKER_CID")"
 }
 pass "worker started cleanly, passed ExtractionConfig, and connected to Postgres with zero external calls"
 
-echo "==> 6. Verifying container, secret, UID/GID, volume, and port isolation..."
-DB_HOST_PORTS="$(docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{if $conf}}{{$p}}{{end}}{{end}}' "$DB_CID")"
-[ -z "$DB_HOST_PORTS" ] || fail "db published unexpected host ports: ${DB_HOST_PORTS}"
+echo "==> 4. Verifying zero host ports, network isolation, secret separation, UID/GID, and volume isolation..."
+for pair in "db:${DB_CID}" "backend:${BACKEND_CID}" "worker:${WORKER_CID}" "web:${WEB_CID}"; do
+  svc="${pair%%:*}"
+  cid="${pair#*:}"
+  HOST_PORTS="$(docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{if $conf}}{{$p}}{{end}}{{end}}' "$cid")"
+  [ -z "$HOST_PORTS" ] || fail "${svc} published unexpected host ports: ${HOST_PORTS}"
+done
+pass "db, backend, worker, and web publish zero host ports"
 
-BACKEND_HOST_PORTS="$(docker inspect -f '{{range $p, $conf := .NetworkSettings.Ports}}{{if $conf}}{{$p}}{{end}}{{end}}' "$BACKEND_CID")"
-[ -z "$BACKEND_HOST_PORTS" ] || fail "backend published unexpected host ports: ${BACKEND_HOST_PORTS}"
-pass "db and backend publish no host ports"
+for pair in "db:${DB_CID}" "backend:${BACKEND_CID}" "worker:${WORKER_CID}"; do
+  svc="${pair%%:*}"
+  cid="${pair#*:}"
+  NETS="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' "$cid")"
+  if printf '%s\n' "$NETS" | grep -qx "$CADDY_NET"; then
+    fail "${svc} is unexpectedly attached to shared Caddy network ${CADDY_NET}"
+  fi
+done
+if docker exec "$CADDY_CONTAINER" sh -c "nc -z -w 2 db 5432 || nc -z -w 2 backend 3000" >/dev/null 2>&1; then
+  fail "Caddy container could reach internal db or backend directly"
+fi
+if ! docker exec "$CADDY_CONTAINER" sh -c "nc -z -w 2 facturas-web 80" >/dev/null 2>&1; then
+  fail "Caddy container could not reach facturas-web:80"
+fi
+pass "db, backend, and worker are isolated from Caddy network; Caddy reaches only facturas-web:80"
 
 BACKEND_ENV="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CID")"
 for forbidden in ANTHROPIC_API_KEY LLM_MODEL RESTAURANT_CUIT; do
@@ -239,13 +246,13 @@ READ_BACK="$(compose exec -T worker cat /data/uploads/.verify-probe)"
 [ "$READ_BACK" = "$PROBE_TOKEN" ] || fail "worker could not read 0600 file written by backend in /data/uploads"
 compose exec -T backend rm -f /data/uploads/.verify-probe
 
-NGINX_MOUNTS="$(docker inspect -f '{{range .Mounts}}{{println .Destination .Name}}{{end}}' "$NGINX_CID")"
-if printf '%s\n' "$NGINX_MOUNTS" | grep -qE '(/data/uploads|uploads-data)'; then
-  fail "nginx unexpectedly mounts uploads-data: ${NGINX_MOUNTS}"
+WEB_MOUNTS="$(docker inspect -f '{{range .Mounts}}{{println .Destination .Name}}{{end}}' "$WEB_CID")"
+if printf '%s\n' "$WEB_MOUNTS" | grep -qE '(/data/uploads|uploads-data)'; then
+  fail "web unexpectedly mounts uploads-data: ${WEB_MOUNTS}"
 fi
-pass "backend and worker share non-root UID/GID (${BACKEND_ID}) on /data/uploads; nginx has no uploads mount"
+pass "backend and worker share non-root UID/GID (${BACKEND_ID}) on /data/uploads; web has no uploads mount"
 
-echo "==> 7. Testing compiled production users CLI (create, reset-password, disable)..."
+echo "==> 5. Testing compiled production users CLI (create, reset-password)..."
 USER_EMAIL="verify-admin@example.com"
 PASS_ONE="VerifyPass1-$(openssl rand -hex 8)"
 PASS_TWO="VerifyPass2-$(openssl rand -hex 8)"
@@ -272,7 +279,7 @@ CODE="$("${CURL_HTTPS[@]}" -b "$JAR_ONE" -o /dev/null -w '%{http_code}' "${HTTPS
 [ "$CODE" = "401" ] || fail "Prior session cookie was not revoked after password reset (got ${CODE})"
 pass "Compiled user:create:prod and user:reset-password:prod work without tsx or printing passwords, and reset revokes prior sessions"
 
-echo "==> 8. Running deploy/smoke.sh against the local HTTPS stack..."
+echo "==> 6. Running deploy/smoke.sh through Caddy HTTPS..."
 SMOKE_PASSWORD="$PASS_TWO" "${SCRIPT_DIR}/smoke.sh" \
   --domain "$APP_DOMAIN" \
   --http-port "$HTTP_PORT" \
@@ -281,7 +288,7 @@ SMOKE_PASSWORD="$PASS_TWO" "${SCRIPT_DIR}/smoke.sh" \
   --insecure \
   --email "$USER_EMAIL"
 
-echo "==> 9. Testing photo upload, authenticated image access, and non-static image isolation (worker stopped)..."
+echo "==> 7. Testing photo upload, authenticated image access, and non-static image isolation (worker stopped)..."
 compose stop worker
 
 TEST_PHOTO="${TMPDIR}/test-photo.png"
@@ -363,7 +370,7 @@ if cmp -s "$TEST_PHOTO" "$STATIC_BODY"; then
 fi
 pass "Upload returns 201, /api/images/:id preserves bytes with private/no-store + sandbox CSP, unauthenticated returns 401, /uploads/<key> returns 404, /<key> never returns image bytes"
 
-echo "==> 10. Testing compiled user:disable:prod revokes active session..."
+echo "==> 8. Testing compiled user:disable:prod revokes active session..."
 DISABLE_OUT="$(compose exec -T backend npm run --silent user:disable:prod -- --email "$USER_EMAIL")"
 printf '%s' "$DISABLE_OUT" | grep -q "Disabled ${USER_EMAIL}." || fail "Unexpected user:disable:prod output: ${DISABLE_OUT}"
 
@@ -376,7 +383,7 @@ CODE="$("${CURL_HTTPS[@]}" -X POST -H "Content-Type: application/json" \
 [ "$CODE" = "401" ] || fail "Disabled user was unexpectedly allowed to sign in (got ${CODE})"
 pass "Compiled user:disable:prod revokes active session and blocks sign-in"
 
-echo "==> 11. Verifying nginx per-IP login rate limit returns 429 on burst overflow..."
+echo "==> 9. Verifying per-IP login rate limit through Caddy (and spoofed X-Forwarded-For resistance)..."
 HIT_429=0
 for i in $(seq 1 15); do
   CODE="$("${CURL_HTTPS[@]}" -X POST -H "Content-Type: application/json" \
@@ -387,15 +394,21 @@ for i in $(seq 1 15); do
     break
   fi
 done
-[ "$HIT_429" -eq 1 ] || fail "Expected nginx login rate limit to return 429 after burst overflow"
+[ "$HIT_429" -eq 1 ] || fail "Expected login rate limit to return 429 after burst overflow"
 
 for variant in "/api/auth/login/" "/api/auth/LOGIN"; do
   CODE="$("${CURL_HTTPS[@]}" -X POST -H "Content-Type: application/json" \
     -d '{"email":"ratelimit-variant@example.com","password":"not-a-real-password"}' \
     -o /dev/null -w '%{http_code}' "${HTTPS_BASE}${variant}")"
-  [ "$CODE" = "429" ] || fail "Expected nginx login rate limit to return 429 on ${variant}, got ${CODE}"
+  [ "$CODE" = "429" ] || fail "Expected login rate limit to return 429 on ${variant}, got ${CODE}"
 done
-pass "Nginx login rate limit enforces 429 on burst overflow (including trailing-slash and case variants)"
+
+CODE="$("${CURL_HTTPS[@]}" -X POST -H "Content-Type: application/json" \
+  -H "X-Forwarded-For: 203.0.113.99" \
+  -d '{"email":"ratelimit-spoof@example.com","password":"not-a-real-password"}' \
+  -o /dev/null -w '%{http_code}' "${HTTPS_BASE}/api/auth/login")"
+[ "$CODE" = "429" ] || fail "Spoofed X-Forwarded-For bypassed login rate limit (got ${CODE})"
+pass "Login rate limit enforces 429 on burst overflow, case/slash variants, and rejects spoofed X-Forwarded-For"
 
 echo ""
 echo "ALL PRODUCTION STACK VERIFICATIONS PASSED."

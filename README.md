@@ -160,13 +160,33 @@ npm run user:disable -- --email ana@example.com
 
 ## Deployment
 
-The app runs on a single VPS with Docker Compose (`docker-compose.prod.yml`), keeping `docker-compose.yml` untouched for local development and tests. Nginx terminates TLS and serves the built frontend SPA plus `/api/*` (it never mounts uploaded photos), Certbot renews certificates automatically, and the extraction worker runs in its own container with strict environment separation (`backend` never receives `ANTHROPIC_API_KEY`; `worker` never receives `JWT_SECRET`).
+The app runs on a VPS with Docker Compose (`docker-compose.prod.yml`), keeping `docker-compose.yml` untouched for local development and tests. A shared host-level **Caddy** compose stack (`deploy/caddy/`) terminates TLS with automatic Let's Encrypt certificates and proxies domains to each project's internal web container over a shared external Docker network (`caddy`), so no per-project host ports or Nginx TLS configs are needed.
+
+Inside `facturas-bot`, the internal `web` container (HTTP-only Nginx) serves the built frontend SPA and proxies `/api/*` to `backend` (never mounting uploaded photos), while the extraction worker runs in its own container with strict environment separation (`backend` never receives `ANTHROPIC_API_KEY`; `worker` never receives `JWT_SECRET`).
 
 > **Warning — off-VPS backups are not configured yet.** Automated nightly backups (`pg_dump` + `UPLOAD_DIR`) and restore scripts are deferred out of the MVP for a dedicated follow-up slice. Postgres data (`db-data`) and uploaded photos (`uploads-data`) currently live only in persistent Docker volumes on the VPS disk. **Never run `docker compose ... down -v` in production**, as `-v` deletes those volumes permanently.
 
-### 1. Prepare environment and DNS
+See [`deploy/vps-deployment-guide.html`](./deploy/vps-deployment-guide.html) for an interactive visual architecture diagram and step-by-step VPS setup checklist.
 
-Point your domain's DNS `A` (and optional `AAAA`) record to the VPS and open ports `80` and `443` in the firewall. On the VPS:
+### 1. Prepare shared Caddy on the VPS (one-time)
+
+Point your domain's DNS `A` (and optional `AAAA`) record to the VPS and open ports `80/tcp`, `443/tcp`, and `443/udp` in the firewall. Create the shared external Docker network and start the host-level Caddy stack using [`deploy/caddy/`](./deploy/caddy/):
+
+```bash
+docker network create caddy
+# Copy deploy/caddy/docker-compose.yml and deploy/caddy/Caddyfile.example to e.g. /srv/caddy/
+docker compose up -d
+```
+
+Whenever you edit the VPS `Caddyfile` (to add this or another project), reload Caddy with zero downtime:
+
+```bash
+docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+### 2. Prepare `.env.production`
+
+On the VPS inside `facturas-bot/`:
 
 ```bash
 cp .env.production.example .env.production
@@ -175,21 +195,9 @@ chmod 600 .env.production
 
 Fill in every variable in `.env.production`:
 
-- `APP_DOMAIN`: public hostname (e.g., `facturas.example.com`)
-- `CERTBOT_EMAIL`: email for Let's Encrypt notices
 - `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`: generate `POSTGRES_PASSWORD` with `openssl rand -hex 24` (URL-safe characters only)
 - `JWT_SECRET`: generate with `openssl rand -base64 48` (at least 32 characters)
 - `ANTHROPIC_API_KEY`, `LLM_MODEL`, `RESTAURANT_CUIT`: worker-only extraction settings
-
-### 2. Provision the first TLS certificate (Certbot bootstrap)
-
-Before the first certificate exists, nginx automatically starts in safe HTTP-only mode serving only `/.well-known/acme-challenge/` and returning `503` everywhere else so login credentials and `/api` are never exposed over plain HTTP. Run once on a fresh VPS:
-
-```bash
-./deploy/init-cert.sh
-```
-
-Use `./deploy/init-cert.sh --staging` first if you want to verify DNS and ACME without hitting Let's Encrypt production rate limits. Once issued, `init-cert.sh` restarts nginx into HTTPS mode and starts the `certbot` container (which renews every 12 hours; nginx reloads every 6 hours without Docker socket access).
 
 ### 3. Run migrations and start the stack
 
@@ -200,6 +208,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d db
 docker compose -f docker-compose.prod.yml --env-file .env.production --profile ops run --rm --build migrate
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
 ```
+
+`web` joins the external `caddy` network under alias `facturas-web` (`facturas-web:80`) with zero host ports published, while `db`, `backend`, and `worker` stay strictly on the private project network.
 
 ### 4. Manage accounts on the server
 
@@ -227,7 +237,7 @@ Run the read-only smoke script after each deploy (creates no documents or upload
 ./deploy/smoke.sh --domain facturas.example.com --email ana@example.com
 ```
 
-To verify the full production Docker Compose stack locally before deploying (isolated Compose project, self-signed TLS, unprivileged ports `18080`/`18443`, `RESTAURANT_TEST_CUIT`, zero external calls, automatic cleanup):
+To verify the full production Docker Compose stack locally before deploying (isolated Compose project + ephemeral Caddy container with internal TLS, unprivileged ports `18080`/`18443`, `RESTAURANT_TEST_CUIT`, zero external calls, automatic cleanup):
 
 ```bash
 ./deploy/verify-stack.sh

@@ -381,7 +381,7 @@ Where the wireframes differ from this file on purpose:
 
 ## Operations
 
-- **Containers:** nginx, backend, worker and Postgres on one VPS, with Docker Compose.
+- **Containers:** Caddy at the VPS edge (shared multi-project compose for automatic HTTPS) proxying over an external `caddy` network to the project's internal `web` (HTTP nginx), `backend`, `worker` and Postgres containers on a private Compose network.
 - **Storage:** about 1,400 images a year at around 1 MB each, so disk isn't a concern.
 - **Backups:** deferred out of the MVP by user decision (see [`plans/mvp-slices.md`](plans/mvp-slices.md#open-questions) question 16). Until a follow-up backup slice adds nightly `pg_dump` and `UPLOAD_DIR` copies to off-VPS storage with a tested restore, Postgres and uploaded photos live only in persistent Docker volumes on the VPS.
 - **Accounts:** a script on the server creates users, resets passwords and disables users. Users are disabled, never deleted, because documents, payments and `audit_log` point to them.

@@ -342,7 +342,7 @@ This slice is split into two `/feature` runs, in [`slice-1-skeleton-and-accounts
 
 **Rules.**
 - Now:
-  - Docker Compose runs nginx, the backend, the worker and Postgres, with Certbot for HTTPS.
+  - Host-level Caddy manages HTTPS and routes to the project's internal `web` (nginx HTTP), `backend`, `worker` and Postgres containers via Docker Compose (`db`, `backend`, and `worker` stay isolated on the private network with zero host ports).
   - `UPLOAD_DIR` lives on a volume.
   - The user scripts run on the server.
 - Later (deferred out of MVP):
@@ -355,7 +355,7 @@ This slice is split into two `/feature` runs, in [`slice-1-skeleton-and-accounts
 
 **Tests.**
 - A smoke script that runs after each deploy.
-- An isolated local Docker Compose verification harness covering HTTP-only Certbot bootstrap, HTTPS redirect, security headers, auth cookies, upload/image isolation, secret separation, and server user scripts.
+- An isolated local Docker Compose verification harness covering Caddy HTTPS termination, HTTP→HTTPS redirect, security headers, network isolation, auth cookies, upload/image isolation, secret separation, login rate limiting, and server user scripts.
 
 **Out.** Nightly backups and restore (deferred out of the MVP for a dedicated follow-up slice), monitoring and alerts, and multi-tenancy.
 
