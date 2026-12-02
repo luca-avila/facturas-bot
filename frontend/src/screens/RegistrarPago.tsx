@@ -9,10 +9,11 @@ import {
   type SplitSource,
   type SupplierList,
 } from '../accounts-api'
-import { formatMoney, parseAmountInput } from '../format'
+import { formatMoney, isIsoDate, parseAmountInput } from '../format'
+import { IconArrowLeft } from '../Icons'
 import { FIELD_ERROR_MESSAGES, REJECTED_WITHOUT_FIELDS_MESSAGE } from '../labels'
 import Field from './Field'
-import { failedSave, localError, type FieldMessages } from './form-errors'
+import { failedSave, type FieldMessages } from './form-errors'
 import PaymentFields from './PaymentFields'
 import { initialPaymentFields, valueDateFor, type PaymentFieldValues } from './payment-fields'
 import SplitRows from './SplitRows'
@@ -70,9 +71,19 @@ function RegistrarPago() {
   async function next(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setFormMessage(null)
+    const errors: FieldMessages = {}
     const amount = parseAmountInput(details.amount)
-    if (amount === null) {
-      setMessages(localError('amount', 'amount_invalid'))
+    if (amount === null) errors.amount = FIELD_ERROR_MESSAGES.amount_invalid
+    if (!isIsoDate(details.fields.paidOn)) errors.paidOn = FIELD_ERROR_MESSAGES.paid_on_invalid
+    if (
+      details.fields.method === 'echeq' &&
+      details.fields.valueDate.trim() !== '' &&
+      !isIsoDate(details.fields.valueDate)
+    ) {
+      errors.valueDate = FIELD_ERROR_MESSAGES.value_date_invalid
+    }
+    if (Object.keys(errors).length > 0 || amount === null) {
+      setMessages(errors)
       return
     }
     const source = { kind: 'new_payment' as const, supplierId: details.supplierId, amount }
@@ -105,20 +116,24 @@ function RegistrarPago() {
   }
 
   return (
-    <section className="screen">
+    <section className="screen screen-narrow">
       <div className="top-bar">
-        <Link to={cancelPath}>Cancelar</Link>
-        <span className="top-title">Registrar pago</span>
-        <span className="muted">1 de 2</span>
+        <Link className="back" to={cancelPath}>
+          <IconArrowLeft size={16} />
+          <span>Cancelar</span>
+        </Link>
+        <span className="step-pill">1 de 2</span>
       </div>
 
+      <h1>Registrar pago</h1>
+
       {suppliers !== null && !suppliers.ok && (
-        <p role="alert" className="error">
+        <p role="alert" className="error-banner">
           No pudimos cargar los proveedores. Revisá la conexión.
         </p>
       )}
 
-      <form onSubmit={(event) => void next(event)} noValidate>
+      <form className="form-card" onSubmit={(event) => void next(event)} noValidate>
         <Field id={`${ids}-supplier`} label="Proveedor">
           <select
             id={`${ids}-supplier`}
@@ -138,7 +153,7 @@ function RegistrarPago() {
               ))}
           </select>
           {supplier !== undefined && (
-            <span className="hint">
+            <span className="hint tabular">
               Debe {formatMoney(supplier.balance)} · vencido {formatMoney(supplier.overdue)}
             </span>
           )}
@@ -147,6 +162,7 @@ function RegistrarPago() {
         <Field id={`${ids}-amount`} label="Monto" error={messages.amount}>
           <input
             id={`${ids}-amount`}
+            className="tabular"
             inputMode="decimal"
             placeholder="$ 0,00"
             value={details.amount}
@@ -163,14 +179,17 @@ function RegistrarPago() {
         <Field id={`${ids}-notes`} label="Notas">
           <textarea
             id={`${ids}-notes`}
+            placeholder="Opcional"
             value={details.notes}
             onChange={(e) => setDetails((d) => ({ ...d, notes: e.target.value }))}
           />
         </Field>
 
-        <p role="alert" className="error">
-          {formMessage ?? ''}
-        </p>
+        {formMessage && (
+          <p role="alert" className="error-banner">
+            {formMessage}
+          </p>
+        )}
 
         <button type="submit" disabled={loading || details.supplierId === ''}>
           {loading ? 'Cargando…' : 'Siguiente: repartir'}
@@ -229,22 +248,26 @@ function Reparto({
   }
 
   const formErrors = splitFormErrors(state)
+  const errorText = formMessage ?? formErrors.map((e) => FIELD_ERROR_MESSAGES[e.code]).join(' ')
   const blocked = saving || state.pending || state.anyInvalid || split === null || split.errors.length > 0
 
   return (
-    <section className="screen">
+    <section className="screen screen-narrow">
       <div className="top-bar">
         <button type="button" className="link back" onClick={() => onBack({})}>
           ← Atrás
         </button>
-        <span className="top-title">Repartir {formatMoney(initial.available)}</span>
-        <span className="muted">2 de 2</span>
+        <span className="step-pill">2 de 2</span>
       </div>
 
+      <h1 className="tabular">Repartir {formatMoney(initial.available)}</h1>
+
       {split !== null && split.rows.length === 0 ? (
-        <p className="empty-title">
-          Este proveedor no tiene documentos con saldo. Todo el pago queda como crédito a favor.
-        </p>
+        <div className="empty-card">
+          <p className="empty-title">
+            Este proveedor no tiene documentos con saldo. Todo el pago queda como crédito a favor.
+          </p>
+        </div>
       ) : (
         <p className="hint">Lo repartimos desde el vencimiento más viejo. Podés cambiar cada monto.</p>
       )}
@@ -252,7 +275,7 @@ function Reparto({
       <SplitRows state={state} />
 
       {state.failed && (
-        <p role="alert" className="error">
+        <p role="alert" className="error-banner">
           No pudimos calcular el reparto. Revisá la conexión.{' '}
           <button type="button" className="link" onClick={state.refresh}>
             Reintentar
@@ -276,14 +299,16 @@ function Reparto({
             <p className="field-error">Repartiste {formatMoney(split.excess)} más que el pago.</p>
           )}
           {split.unapplied !== '0.00' && (
-            <p className="notice">→ {formatMoney(split.unapplied)} queda como crédito a favor</p>
+            <p className="notice callout">→ {formatMoney(split.unapplied)} queda como crédito a favor</p>
           )}
         </div>
       )}
 
-      <p role="alert" className="error">
-        {formMessage ?? formErrors.map((e) => FIELD_ERROR_MESSAGES[e.code]).join(' ')}
-      </p>
+      {errorText !== '' && (
+        <p role="alert" className="error-banner">
+          {errorText}
+        </p>
+      )}
 
       <button type="button" disabled={blocked} onClick={() => void save()}>
         {saving ? 'Guardando…' : 'Guardar pago'}

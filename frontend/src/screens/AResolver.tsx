@@ -18,6 +18,8 @@ import {
   type TermPreview,
 } from '../accounts-api'
 import { documentTitle, formatDate, formatMoney } from '../format'
+import { publishErrorCount } from '../error-count'
+import { IconCheckCircle } from '../Icons'
 import { ACCEPT_ISSUE_LABELS, ISSUE_MESSAGES } from '../labels'
 import { buildUpdatePayload, initialEditValues } from './document-edit'
 import { failedSave } from './form-errors'
@@ -84,6 +86,9 @@ function AResolver() {
     void listErrorDocuments().then((result) => {
       if (!current) return
       setLoaded({ key: attempt, result })
+      if (result.ok) {
+        publishErrorCount(result.value.summary.count)
+      }
       if (result.ok && pendingActionRef.current !== null) {
         const pending = pendingActionRef.current
         pendingActionRef.current = null
@@ -236,7 +241,12 @@ function AResolver() {
 
   return (
     <section className="screen">
-      <h1>A resolver</h1>
+      <div className="page-header">
+        <h1>A resolver</h1>
+        {result?.ok && result.value.documents.length > 0 && (
+          <span className="step-pill tabular">{countLine(result.value.summary)}</span>
+        )}
+      </div>
 
       {notice && (
         <div className="callout notice-banner" role="status">
@@ -254,26 +264,30 @@ function AResolver() {
       {result === null && <p className="muted">Cargando…</p>}
 
       {result !== null && !result.ok && (
-        <div className="empty">
+        <div className="empty-card">
           <p className="empty-title">No pudimos cargar los documentos con error.</p>
           <p className="muted">Revisá la conexión.</p>
-          <button type="button" className="secondary" onClick={refresh}>
+          <button type="button" className="secondary compact-btn" onClick={refresh}>
             Reintentar
           </button>
         </div>
       )}
 
       {result?.ok && result.value.documents.length === 0 && (
-        <div className="empty">
+        <div className="empty-card">
+          <span className="empty-icon success">
+            <IconCheckCircle size={22} />
+          </span>
           <p className="empty-title">No hay nada para resolver.</p>
           <p className="muted">Todos los documentos cuentan en el saldo.</p>
+          <Link className="button secondary compact" to="/">
+            Volver al resumen
+          </Link>
         </div>
       )}
 
       {result?.ok && layout !== null && result.value.documents.length > 0 && (
         <>
-          <p className="muted">{countLine(result.value.summary)}</p>
-
           {layout.termGroups.map((group) => (
             <div key={group.supplier.id} className="card resolver-group">
               <div className="resolver-group-head">
@@ -285,53 +299,58 @@ function AResolver() {
                 {group.suggestedTermDays !== null && (
                   <p className="muted">Los documentos dicen {group.suggestedTermDays} días.</p>
                 )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTermModal({
-                      supplierId: group.supplier.id,
-                      supplierName: group.supplier.name,
-                      suggestedTermDays: group.suggestedTermDays,
-                    })
-                  }
-                >
-                  Definir plazo
-                </button>
+                <div>
+                  <button
+                    type="button"
+                    className="compact-btn"
+                    onClick={() =>
+                      setTermModal({
+                        supplierId: group.supplier.id,
+                        supplierName: group.supplier.name,
+                        suggestedTermDays: group.suggestedTermDays,
+                      })
+                    }
+                  >
+                    Definir plazo
+                  </button>
+                </div>
               </div>
-              <ul className="list">
-                {group.documents.map((doc) => {
-                  const extraIssues = doc.issues.filter((code) => code !== 'supplier_term_missing')
-                  return (
-                    <li key={doc.id}>
-                      <Link className="row" to={`/documentos/${doc.id}`} state={{ from: 'a-resolver' }}>
-                        <span className="row-main">
-                          <span className="row-title">
-                            {doc.type === null
-                              ? group.supplier.name
-                              : documentTitle({ type: doc.type, letter: doc.letter, number: doc.number })}
+              <div className="surface-card">
+                <ul className="list">
+                  {group.documents.map((doc) => {
+                    const extraIssues = doc.issues.filter((code) => code !== 'supplier_term_missing')
+                    return (
+                      <li key={doc.id}>
+                        <Link className="row" to={`/documentos/${doc.id}`} state={{ from: 'a-resolver' }}>
+                          <span className="row-main">
+                            <span className="row-title">
+                              {doc.type === null
+                                ? group.supplier.name
+                                : documentTitle({ type: doc.type, letter: doc.letter, number: doc.number })}
+                            </span>
+                            <span className="row-amount">
+                              {doc.total === null ? 'sin total' : formatMoney(doc.total)}
+                            </span>
                           </span>
-                          <span className="row-amount">
-                            {doc.total === null ? 'sin total' : formatMoney(doc.total)}
+                          <span className="row-detail">
+                            {formatDate(doc.createdOn)} · Subido por {doc.createdByName}
                           </span>
-                        </span>
-                        <span className="row-detail">
-                          {formatDate(doc.createdOn)} · Subido por {doc.createdByName}
-                        </span>
-                        {extraIssues.map((code) => (
-                          <span key={code} className="row-issue">
-                            + {ISSUE_MESSAGES[code]}
-                          </span>
-                        ))}
-                      </Link>
-                    </li>
-                  )
-                })}
-              </ul>
+                          {extraIssues.map((code) => (
+                            <span key={code} className="row-issue">
+                              + {ISSUE_MESSAGES[code]}
+                            </span>
+                          ))}
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
             </div>
           ))}
 
           {layout.ungrouped.length > 0 && (
-            <ul className="list">
+            <ul className="list resolver-cards">
               {layout.ungrouped.map((row) => {
                 const isPicking = picker?.documentId === row.id
                 const isConfirmingDiscard = confirmDiscardId === row.id
@@ -356,7 +375,7 @@ function AResolver() {
                   canDiscardInline
 
                 return (
-                  <li key={row.id} className="resolver-item">
+                  <li key={row.id} className="resolver-card resolver-item">
                     <Link className="row" to={`/documentos/${row.id}`} state={{ from: 'a-resolver' }}>
                       <span className="row-main">
                         <span className="row-title">{supplierLine(row)}</span>
@@ -527,7 +546,7 @@ function AResolver() {
                     )}
 
                     {actionError?.id === row.id && (
-                      <p className="field-error" role="alert">
+                      <p className="field-error" style={{ padding: '0 16px' }} role="alert">
                         {actionError.message}
                       </p>
                     )}

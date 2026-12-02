@@ -19,7 +19,10 @@ import {
   type TermPreview,
 } from '../accounts-api'
 import { documentTitle, formatDate, formatDecimal, formatMoney } from '../format'
+import { invalidateErrorCount } from '../error-count'
+import { IconArrowLeft, IconLock } from '../Icons'
 import { ACCEPT_ISSUE_LABELS, DOCUMENT_TYPE_LABELS, ISSUE_MESSAGES, REVIEW_STATUS_LABELS } from '../labels'
+import { useMediaQuery } from '../use-media-query'
 import {
   allowedTypesForSource,
   buildUpdatePayload,
@@ -28,6 +31,7 @@ import {
   isEditDirty,
   type DocumentEditValues,
 } from './document-edit'
+import DateInput from './DateInput'
 import Field from './Field'
 import { failedSave, localError, type FieldMessages } from './form-errors'
 import TermSheet from './TermSheet'
@@ -94,6 +98,7 @@ function Documento() {
 function DocumentoView({ id }: { id: string }) {
   const location = useLocation()
   const navigate = useNavigate()
+  const isDesktopSplit = useMediaQuery('(min-width: 960px)')
   const { alreadyUploaded, fromResolver, manualEntry } = routeState(location.state)
   const [attempt, setAttempt] = useState(0)
   const [check, setCheck] = useState(0)
@@ -128,6 +133,15 @@ function DocumentoView({ id }: { id: string }) {
     void getDocument(id).then((result) => {
       if (!current) return
       setLoaded((prev) => {
+        if (
+          prev?.key === key &&
+          prev.result.ok &&
+          prev.result.value.reviewStatus === 'processing' &&
+          result.ok &&
+          result.value.reviewStatus !== 'processing'
+        ) {
+          invalidateErrorCount()
+        }
         // A failed re-check keeps what's on screen. A new object still
         // schedules the next check.
         if (!result.ok && prev?.key === key && prev.result.ok) return { ...prev }
@@ -172,33 +186,37 @@ function DocumentoView({ id }: { id: string }) {
 
   const back = fromResolver ? (
     <Link className="back" to="/a-resolver">
-      ← A resolver
+      <IconArrowLeft size={16} />
+      <span>A resolver</span>
     </Link>
   ) : (
     <Link className="back" to="/subidas">
-      ← Subidas
+      <IconArrowLeft size={16} />
+      <span>Subidas</span>
     </Link>
   )
 
   if (result === null) {
     return (
-      <section className="screen">
-        {back}
+      <section className="screen screen-narrow">
+        <div className="top-bar">{back}</div>
         <p className="muted">Cargando…</p>
       </section>
     )
   }
   if (!result.ok) {
     return (
-      <section className="screen">
-        {back}
+      <section className="screen screen-narrow">
+        <div className="top-bar">{back}</div>
         {result.error === 'not_found' ? (
-          <p className="empty-title">No encontramos este documento.</p>
+          <div className="empty-card">
+            <p className="empty-title">No encontramos este documento.</p>
+          </div>
         ) : (
-          <div className="empty">
+          <div className="empty-card">
             <p className="empty-title">No pudimos cargar el documento.</p>
             <p className="muted">Revisá la conexión.</p>
-            <button type="button" className="secondary" onClick={() => setAttempt((n) => n + 1)}>
+            <button type="button" className="secondary compact-btn" onClick={() => setAttempt((n) => n + 1)}>
               Reintentar
             </button>
           </div>
@@ -216,6 +234,7 @@ function DocumentoView({ id }: { id: string }) {
   const by = doc.source === 'upload' ? 'Subido por' : 'Cargado por'
   const tabbed = count > 0 && !processing
   const showExtractionFailedCard = isPureExtractionFailure(doc) && !manualMode
+  const splitView = tabbed && isDesktopSplit && !showExtractionFailedCard
   const openAcceptableIssues = doc.issues.filter(isAcceptableIssueCode)
   const openBlockingIssues = doc.issues.filter((code) => !isAcceptableIssueCode(code))
 
@@ -229,6 +248,7 @@ function DocumentoView({ id }: { id: string }) {
     setSaving(false)
     if (res.ok) {
       pendingNoticeRef.current = 'accept'
+      invalidateErrorCount()
       refreshDoc()
       return
     }
@@ -255,6 +275,7 @@ function DocumentoView({ id }: { id: string }) {
       setPendingAccept(null)
       setManualMode(false)
       pendingNoticeRef.current = 'save'
+      invalidateErrorCount()
       refreshDoc()
       return
     }
@@ -292,6 +313,7 @@ function DocumentoView({ id }: { id: string }) {
     setSaving(false)
     if (res.ok) {
       setNotice('Reintentando lectura…')
+      invalidateErrorCount()
       refreshDoc()
       return
     }
@@ -306,6 +328,7 @@ function DocumentoView({ id }: { id: string }) {
     const res = await deleteDocument(doc.id)
     setSaving(false)
     if (res.ok) {
+      invalidateErrorCount()
       navigate(fromResolver ? '/a-resolver' : '/subidas')
       return
     }
@@ -333,19 +356,56 @@ function DocumentoView({ id }: { id: string }) {
   function handleTermSaved(preview: TermPreview) {
     setTermSheetOpen(false)
     const unblocked = preview.documents.find((d) => d.id === doc.id)?.willUnblock === true
-    setNotice(
-      unblocked
-        ? 'Plazo guardado. El documento pasó a Sin revisar.'
-        : 'Plazo guardado.',
-    )
+    setNotice(unblocked ? 'Plazo guardado. El documento pasó a Sin revisar.' : 'Plazo guardado.')
     setFieldMessages({})
     setFormMessage(null)
+    invalidateErrorCount()
     refreshDoc()
   }
 
+  const datosForm = !processing && (
+    <DatosForm
+      doc={doc}
+      values={values}
+      suppliers={suppliers}
+      saving={saving}
+      confirmDiscard={confirmDiscard === 'form'}
+      fieldMessages={fieldMessages}
+      formMessage={formMessage}
+      pendingAccept={pendingAccept}
+      onChange={(next) => {
+        setEditState({ docId: doc.id, values: next })
+        setPendingAccept(null)
+        setNotice(null)
+      }}
+      onSave={() => void handleSave()}
+      onAcceptAndSave={(codes) => void handleSave(codes)}
+      onCancelAccept={() => setPendingAccept(null)}
+      onReview={() => void handleReview()}
+      onUndo={() => {
+        setEditState({ docId: doc.id, values: initialEditValues(doc) })
+        setFieldMessages({})
+        setFormMessage(null)
+        setPendingAccept(null)
+      }}
+      onOpenTermSheet={() => setTermSheetOpen(true)}
+      onRequestDiscard={() => setConfirmDiscard('form')}
+      onCancelDiscard={() => setConfirmDiscard(null)}
+      onConfirmDiscard={() => void handleDiscard()}
+    />
+  )
+
   return (
-    <section className="screen">
-      {back}
+    <section className={splitView ? 'screen screen-wide' : 'screen screen-narrow'}>
+      <div className="top-bar">
+        {back}
+        {doc.supplier !== null && (
+          <Link className="back" to={`/proveedores/${doc.supplier.id}`}>
+            Ver {doc.supplier.name} →
+          </Link>
+        )}
+      </div>
+
       {alreadyUploaded && <p className="notice callout">Este documento ya estaba subido. No se creó uno nuevo.</p>}
       {notice && (
         <p className="notice callout" role="status">
@@ -358,12 +418,15 @@ function DocumentoView({ id }: { id: string }) {
       </div>
 
       {doc.reviewStatus === 'error' && !showExtractionFailedCard && (
-        <div className="callout error-callout">
-          <p>
-            <strong>No cuenta en el saldo. No admite pagos.</strong>
+        <div className="error-callout">
+          <p className="error-callout-title">
+            <span className="error-callout-dot" aria-hidden="true" />
+            <span>No cuenta en el saldo. No admite pagos.</span>
           </p>
           {openBlockingIssues.map((code) => (
-            <p key={code}>{ISSUE_MESSAGES[code]}</p>
+            <p key={code} className="muted">
+              {ISSUE_MESSAGES[code]}
+            </p>
           ))}
         </div>
       )}
@@ -403,7 +466,7 @@ function DocumentoView({ id }: { id: string }) {
                   {doc.total !== null ? ` · Total: ${formatMoney(doc.total)}` : ''}.
                 </p>
               )}
-              <div className="resolver-actions">
+              <div className="resolver-actions" style={{ padding: 0 }}>
                 <button
                   type="button"
                   className="compact-btn"
@@ -429,7 +492,7 @@ function DocumentoView({ id }: { id: string }) {
                 )}
               </div>
               {code === 'duplicate_suspected' && !locked && confirmDiscard === 'card' && (
-                <div className="inline-panel">
+                <div className="inline-panel" style={{ margin: 0 }}>
                   <p className="muted">¿Descartar este documento? Deja de aparecer en el sistema.</p>
                   <div className="resolver-actions">
                     <button
@@ -473,7 +536,7 @@ function DocumentoView({ id }: { id: string }) {
       {processing && (
         <>
           <Pages doc={doc} />
-          <p className="notice">
+          <p className="notice callout">
             Leyendo el documento… Tarda menos de un minuto. Podés salir: lo vas a encontrar en{' '}
             <Link to="/subidas">Subidas</Link>.
           </p>
@@ -514,7 +577,7 @@ function DocumentoView({ id }: { id: string }) {
                   Descartar
                 </button>
               ) : (
-                <div className="inline-panel">
+                <div className="inline-panel" style={{ margin: 0 }}>
                   <p className="muted">¿Descartar este documento?</p>
                   <div className="pair-buttons">
                     <button type="button" disabled={saving} onClick={() => void handleDiscard()}>
@@ -536,7 +599,24 @@ function DocumentoView({ id }: { id: string }) {
         </>
       )}
 
-      {!showExtractionFailedCard && (
+      {!showExtractionFailedCard && splitView && (
+        <div className="document-split">
+          <aside className="document-photo-pane">
+            <div className="document-photo-card">
+              <div className="document-photo-header">
+                <span>
+                  <strong>Comprobante</strong> ({count} {count === 1 ? 'página' : 'páginas'})
+                </span>
+                <span>Clic para ampliar</span>
+              </div>
+              <Pages doc={doc} />
+            </div>
+          </aside>
+          <div className="document-data-pane">{datosForm}</div>
+        </div>
+      )}
+
+      {!showExtractionFailedCard && !splitView && (
         <>
           {tabbed && (
             <div className="tabs" role="tablist" aria-label="Ver">
@@ -561,37 +641,7 @@ function DocumentoView({ id }: { id: string }) {
             </div>
           )}
 
-          {!processing && (!tabbed || tab === 'datos') && (
-            <DatosForm
-              doc={doc}
-              values={values}
-              suppliers={suppliers}
-              saving={saving}
-              confirmDiscard={confirmDiscard === 'form'}
-              fieldMessages={fieldMessages}
-              formMessage={formMessage}
-              pendingAccept={pendingAccept}
-              onChange={(next) => {
-                setEditState({ docId: doc.id, values: next })
-                setPendingAccept(null)
-                setNotice(null)
-              }}
-              onSave={() => void handleSave()}
-              onAcceptAndSave={(codes) => void handleSave(codes)}
-              onCancelAccept={() => setPendingAccept(null)}
-              onReview={() => void handleReview()}
-              onUndo={() => {
-                setEditState({ docId: doc.id, values: initialEditValues(doc) })
-                setFieldMessages({})
-                setFormMessage(null)
-                setPendingAccept(null)
-              }}
-              onOpenTermSheet={() => setTermSheetOpen(true)}
-              onRequestDiscard={() => setConfirmDiscard('form')}
-              onCancelDiscard={() => setConfirmDiscard(null)}
-              onConfirmDiscard={() => void handleDiscard()}
-            />
-          )}
+          {!processing && (!tabbed || tab === 'datos') && <div className="document-data-pane">{datosForm}</div>}
           {tabbed && tab === 'foto' && <Pages doc={doc} />}
         </>
       )}
@@ -807,310 +857,325 @@ function DatosForm({
       )}
 
       {locked && (
-        <p className="callout muted">
-          Proveedor y tipo no se pueden cambiar porque el documento tiene pagos o créditos aplicados.
+        <p className="callout muted-callout">
+          <IconLock size={16} style={{ flex: '0 0 auto' }} />
+          <span>Proveedor y tipo no se pueden cambiar porque el documento tiene pagos o créditos aplicados.</span>
         </p>
       )}
 
       {fieldMessages.document && (
-        <p role="alert" className="error">
+        <p role="alert" className="error-banner">
           {fieldMessages.document}
         </p>
       )}
 
       <form onSubmit={handleSubmit} noValidate>
-        <Field
-          id={`${ids}-supplier`}
-          label={locked ? 'Proveedor (bloqueado)' : 'Proveedor'}
-          error={fieldMessages.supplierId}
-        >
-          <select
+        <div className="form-card">
+          <span className="form-section-title">Comprobante</span>
+
+          <Field
             id={`${ids}-supplier`}
-            value={values.supplierId}
-            disabled={locked || saving}
-            onChange={(e) => handleSupplierChange(e.target.value)}
+            label={locked ? 'Proveedor (bloqueado)' : 'Proveedor'}
+            error={fieldMessages.supplierId}
           >
-            <option value="">{suppliers === null ? 'Cargando…' : 'Elegí un proveedor'}</option>
-            {doc.supplier !== null && !supplierList.some((s) => s.id === doc.supplier!.id) && (
-              <option value={doc.supplier.id}>{doc.supplier.name}</option>
-            )}
-            {supplierList.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+            <select
+              id={`${ids}-supplier`}
+              value={values.supplierId}
+              disabled={locked || saving}
+              onChange={(e) => handleSupplierChange(e.target.value)}
+            >
+              <option value="">{suppliers === null ? 'Cargando…' : 'Elegí un proveedor'}</option>
+              {doc.supplier !== null && !supplierList.some((s) => s.id === doc.supplier!.id) && (
+                <option value={doc.supplier.id}>{doc.supplier.name}</option>
+              )}
+              {supplierList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </Field>
 
-        <Field id={`${ids}-type`} label={locked ? 'Tipo (bloqueado)' : 'Tipo'}>
-          <select
-            id={`${ids}-type`}
-            value={values.type}
-            disabled={locked || saving}
-            onChange={(e) =>
-              handleTypeChange(allowedTypes.find((t) => t === e.target.value) ?? 'invoice')
-            }
-          >
-            {allowedTypes.map((t) => (
-              <option key={t} value={t}>
-                {DOCUMENT_TYPE_LABELS[t]}
-              </option>
-            ))}
-          </select>
-        </Field>
+          <Field id={`${ids}-type`} label={locked ? 'Tipo (bloqueado)' : 'Tipo'}>
+            <select
+              id={`${ids}-type`}
+              value={values.type}
+              disabled={locked || saving}
+              onChange={(e) =>
+                handleTypeChange(allowedTypes.find((t) => t === e.target.value) ?? 'invoice')
+              }
+            >
+              {allowedTypes.map((t) => (
+                <option key={t} value={t}>
+                  {DOCUMENT_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </select>
+          </Field>
 
-        {!isOpening && (
-          <div className="pair">
-            <Field id={`${ids}-letter`} label="Letra">
-              <select
-                id={`${ids}-letter`}
-                value={values.letter}
+          {!isOpening && (
+            <div className="pair">
+              <Field id={`${ids}-letter`} label="Letra">
+                <select
+                  id={`${ids}-letter`}
+                  value={values.letter}
+                  disabled={saving}
+                  onChange={(e) => set('letter', e.target.value)}
+                >
+                  <option value="">—</option>
+                  {LETTERS.map((letter) => (
+                    <option key={letter} value={letter}>
+                      {letter}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id={`${ids}-number`} label="Número" error={fieldMessages.number}>
+                <input
+                  id={`${ids}-number`}
+                  className="tabular"
+                  value={values.number}
+                  disabled={saving}
+                  onChange={(e) => set('number', e.target.value)}
+                />
+              </Field>
+            </div>
+          )}
+
+          <div className="form-row-2">
+            <Field
+              id={`${ids}-issue`}
+              label={isOpening ? 'Fecha' : 'Fecha de emisión'}
+              error={fieldMessages.issueDate}
+            >
+              <DateInput
+                id={`${ids}-issue`}
+                value={values.issueDate}
                 disabled={saving}
-                onChange={(e) => set('letter', e.target.value)}
-              >
-                <option value="">—</option>
-                {LETTERS.map((letter) => (
-                  <option key={letter} value={letter}>
-                    {letter}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field id={`${ids}-number`} label="Número" error={fieldMessages.number}>
-              <input
-                id={`${ids}-number`}
-                value={values.number}
-                disabled={saving}
-                onChange={(e) => set('number', e.target.value)}
+                onChange={(next) => set('issueDate', next)}
               />
             </Field>
-          </div>
-        )}
 
-        <Field
-          id={`${ids}-issue`}
-          label={isOpening ? 'Fecha' : 'Fecha de emisión'}
-          error={fieldMessages.issueDate}
-        >
-          <input
-            id={`${ids}-issue`}
-            type="date"
-            value={values.issueDate}
-            disabled={saving}
-            onChange={(e) => set('issueDate', e.target.value)}
-          />
-        </Field>
-
-        {hasDueDate && (
-          <Field id={`${ids}-due`} label="Vencimiento" error={fieldMessages.dueDate}>
-            {isOpening ? (
-              <>
-                <input
-                  id={`${ids}-due`}
-                  type="date"
-                  value={values.dueDate}
-                  disabled={saving}
-                  onChange={(e) => set('dueDate', e.target.value)}
-                />
-                <span className="hint">Si no tiene vencimiento, cuenta como sin vencer.</span>
-              </>
-            ) : values.dueDateSource === 'manual' ? (
-              <>
-                <input
-                  ref={dueDateInputRef}
-                  id={`${ids}-due`}
-                  type="date"
-                  value={values.dueDate}
-                  disabled={saving}
-                  onChange={(e) => set('dueDate', e.target.value)}
-                />
-                <span className="hint">
-                  Ingresado a mano.{' '}
-                  {supplierTermDays !== null && (
-                    <button
-                      type="button"
-                      className="link"
-                      onClick={() => onChange({ ...values, dueDateSource: 'supplier_term', dueDate: '' })}
-                    >
-                      Usar plazo del proveedor ({supplierTermDays} días)
-                    </button>
-                  )}
-                </span>
-              </>
-            ) : values.dueDateSource === 'supplier_term' ? (
-              <>
-                <input id={`${ids}-due`} type="text" value={termDueLabel} readOnly disabled />
-                <span className="hint">
-                  Según el plazo del proveedor
-                  {supplierTermDays !== null ? ` (${supplierTermDays} días)` : ''}.{' '}
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => {
-                      set('dueDateSource', 'manual')
-                      setTimeout(() => dueDateInputRef.current?.focus(), 0)
-                    }}
-                  >
-                    Cambiar a mano
-                  </button>
-                </span>
-              </>
-            ) : (
-              <>
-                <input id={`${ids}-due`} type="text" value="Falta plazo o vencimiento" readOnly disabled />
-                <span className="hint">
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => {
-                      set('dueDateSource', 'manual')
-                      setTimeout(() => dueDateInputRef.current?.focus(), 0)
-                    }}
-                  >
-                    Ingresar vencimiento a mano
-                  </button>
-                  {doc.supplier !== null && values.supplierId === doc.supplier.id && (
-                    <>
-                      {' · '}
-                      <button type="button" className="link" onClick={onOpenTermSheet}>
-                        Definir plazo
+            {hasDueDate && (
+              <Field id={`${ids}-due`} label="Vencimiento" error={fieldMessages.dueDate}>
+                {isOpening ? (
+                  <>
+                    <DateInput
+                      id={`${ids}-due`}
+                      value={values.dueDate}
+                      disabled={saving}
+                      onChange={(next) => set('dueDate', next)}
+                    />
+                    <span className="hint">Si no tiene vencimiento, cuenta como sin vencer.</span>
+                  </>
+                ) : values.dueDateSource === 'manual' ? (
+                  <>
+                    <DateInput
+                      inputRef={dueDateInputRef}
+                      id={`${ids}-due`}
+                      value={values.dueDate}
+                      disabled={saving}
+                      onChange={(next) => set('dueDate', next)}
+                    />
+                    <span className="hint">
+                      Ingresado a mano.{' '}
+                      {supplierTermDays !== null && (
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => onChange({ ...values, dueDateSource: 'supplier_term', dueDate: '' })}
+                        >
+                          Usar plazo del proveedor ({supplierTermDays} días)
+                        </button>
+                      )}
+                    </span>
+                  </>
+                ) : values.dueDateSource === 'supplier_term' ? (
+                  <>
+                    <input id={`${ids}-due`} className="tabular" type="text" value={termDueLabel} readOnly disabled />
+                    <span className="hint">
+                      Según el plazo del proveedor
+                      {supplierTermDays !== null ? ` (${supplierTermDays} días)` : ''}.{' '}
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => {
+                          set('dueDateSource', 'manual')
+                          setTimeout(() => dueDateInputRef.current?.focus(), 0)
+                        }}
+                      >
+                        Cambiar a mano
                       </button>
-                    </>
-                  )}
-                </span>
-              </>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <input id={`${ids}-due`} type="text" value="Falta plazo o vencimiento" readOnly disabled />
+                    <span className="hint">
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => {
+                          set('dueDateSource', 'manual')
+                          setTimeout(() => dueDateInputRef.current?.focus(), 0)
+                        }}
+                      >
+                        Ingresar vencimiento a mano
+                      </button>
+                      {doc.supplier !== null && values.supplierId === doc.supplier.id && (
+                        <>
+                          {' · '}
+                          <button type="button" className="link" onClick={onOpenTermSheet}>
+                            Definir plazo
+                          </button>
+                        </>
+                      )}
+                    </span>
+                  </>
+                )}
+              </Field>
             )}
-          </Field>
-        )}
-
-        {!isOpening && (
-          <Field id={`${ids}-subtotal`} label="Subtotal" error={fieldMessages.subtotal}>
-            <input
-              id={`${ids}-subtotal`}
-              inputMode="decimal"
-              placeholder="Opcional"
-              value={values.subtotal}
-              disabled={saving}
-              onChange={(e) => set('subtotal', e.target.value)}
-            />
-          </Field>
-        )}
-
-        {doc.taxes.length > 0 && (
-          <dl className="data-list">
-            {doc.taxes.map((tax, index) => (
-              <div key={`${tax.kind}-${tax.label}-${index}`}>
-                <dt>{tax.label}</dt>
-                <dd className="amount">{formatMoney(tax.amount)}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-
-        <Field id={`${ids}-total`} label="Total" error={fieldMessages.total}>
-          <input
-            id={`${ids}-total`}
-            inputMode="decimal"
-            placeholder="$ 0,00"
-            value={values.total}
-            disabled={saving}
-            onChange={(e) => set('total', e.target.value)}
-          />
-          {locked && (
-            <span className="hint">
-              No puede ser menor que lo ya aplicado: {formatMoney(doc.appliedAmount)}.
-            </span>
-          )}
-        </Field>
-
-        <dl className="data-list">
-          <div>
-            <dt>CAE</dt>
-            <dd>{doc.cae ?? MISSING}</dd>
           </div>
-        </dl>
-
-        <Field id={`${ids}-notes`} label="Notas">
-          <textarea
-            id={`${ids}-notes`}
-            value={values.notes}
-            disabled={saving}
-            onChange={(e) => set('notes', e.target.value)}
-          />
-        </Field>
-
-        {formMessage && (
-          <p role="alert" className="error">
-            {formMessage}
-          </p>
-        )}
-
-        {pendingAccept !== null && (
-          <div className="inline-panel" role="alert">
-            <p>
-              <strong>Este cambio genera avisos que requieren confirmación:</strong>
-            </p>
-            {pendingAccept.codes.map((code) => (
-              <p key={code}>{ISSUE_MESSAGES[code]}</p>
-            ))}
-            <div className="resolver-actions">
-              <button
-                type="button"
-                className="compact-btn"
-                disabled={saving}
-                onClick={() => onAcceptAndSave(pendingAccept.codes)}
-              >
-                {saving ? 'Guardando…' : 'Aceptar y guardar'}
-              </button>
-              {pendingAccept.suspectedDuplicateId !== null && (
-                <Link className="button secondary compact" to={`/documentos/${pendingAccept.suspectedDuplicateId}`}>
-                  Ver el existente
-                </Link>
-              )}
-              <button type="button" className="secondary compact-btn" disabled={saving} onClick={onCancelAccept}>
-                Cancelar
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="buttons">
-          {doc.reviewStatus === 'unreviewed' && !dirty ? (
-            <button type="button" disabled={saving} onClick={onReview}>
-              {saving ? 'Confirmando…' : 'Marcar como revisado'}
-            </button>
-          ) : (
-            <button type="submit" disabled={saving || (doc.reviewStatus === 'reviewed' && !dirty)}>
-              {saving ? 'Guardando…' : 'Guardar'}
-            </button>
-          )}
-
-          {dirty && (
-            <button type="button" className="secondary" disabled={saving} onClick={onUndo}>
-              Deshacer
-            </button>
-          )}
-
-          {!locked && !confirmDiscard && (
-            <button type="button" className="secondary" disabled={saving} onClick={onRequestDiscard}>
-              Descartar
-            </button>
-          )}
         </div>
 
-        {!locked && confirmDiscard && (
-          <div className="inline-panel">
-            <p className="muted">¿Descartar este documento? Deja de aparecer en el sistema.</p>
-            <div className="pair-buttons">
-              <button type="button" disabled={saving} onClick={onConfirmDiscard}>
-                {saving ? 'Descartando…' : 'Confirmar descarte'}
-              </button>
-              <button type="button" className="secondary" disabled={saving} onClick={onCancelDiscard}>
-                Cancelar
-              </button>
+        <div className="form-card">
+          <span className="form-section-title">Importes</span>
+
+          {!isOpening && (
+            <Field id={`${ids}-subtotal`} label="Subtotal" error={fieldMessages.subtotal}>
+              <input
+                id={`${ids}-subtotal`}
+                className="tabular"
+                inputMode="decimal"
+                placeholder="Opcional"
+                value={values.subtotal}
+                disabled={saving}
+                onChange={(e) => set('subtotal', e.target.value)}
+              />
+            </Field>
+          )}
+
+          {doc.taxes.length > 0 && (
+            <dl className="data-list">
+              {doc.taxes.map((tax, index) => (
+                <div key={`${tax.kind}-${tax.label}-${index}`}>
+                  <dt>{tax.label}</dt>
+                  <dd className="amount">{formatMoney(tax.amount)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+
+          <Field id={`${ids}-total`} label="Total" error={fieldMessages.total}>
+            <input
+              id={`${ids}-total`}
+              className="tabular"
+              inputMode="decimal"
+              placeholder="$ 0,00"
+              value={values.total}
+              disabled={saving}
+              onChange={(e) => set('total', e.target.value)}
+            />
+            {locked && (
+              <span className="hint">
+                No puede ser menor que lo ya aplicado: {formatMoney(doc.appliedAmount)}.
+              </span>
+            )}
+          </Field>
+
+          <dl className="data-list">
+            <div>
+              <dt>CAE</dt>
+              <dd className={doc.cae !== null ? 'mono' : undefined}>{doc.cae ?? MISSING}</dd>
             </div>
+          </dl>
+        </div>
+
+        <div className="form-card">
+          <Field id={`${ids}-notes`} label="Notas">
+            <textarea
+              id={`${ids}-notes`}
+              value={values.notes}
+              disabled={saving}
+              onChange={(e) => set('notes', e.target.value)}
+            />
+          </Field>
+
+          {formMessage && (
+            <p role="alert" className="error-banner">
+              {formMessage}
+            </p>
+          )}
+
+          {pendingAccept !== null && (
+            <div className="inline-panel" style={{ margin: 0 }} role="alert">
+              <p>
+                <strong>Este cambio genera avisos que requieren confirmación:</strong>
+              </p>
+              {pendingAccept.codes.map((code) => (
+                <p key={code} className="muted">
+                  {ISSUE_MESSAGES[code]}
+                </p>
+              ))}
+              <div className="resolver-actions">
+                <button
+                  type="button"
+                  className="compact-btn"
+                  disabled={saving}
+                  onClick={() => onAcceptAndSave(pendingAccept.codes)}
+                >
+                  {saving ? 'Guardando…' : 'Aceptar y guardar'}
+                </button>
+                {pendingAccept.suspectedDuplicateId !== null && (
+                  <Link className="button secondary compact" to={`/documentos/${pendingAccept.suspectedDuplicateId}`}>
+                    Ver el existente
+                  </Link>
+                )}
+                <button type="button" className="secondary compact-btn" disabled={saving} onClick={onCancelAccept}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="buttons">
+            {doc.reviewStatus === 'unreviewed' && !dirty ? (
+              <button type="button" disabled={saving} onClick={onReview}>
+                {saving ? 'Confirmando…' : 'Marcar como revisado'}
+              </button>
+            ) : (
+              <button type="submit" disabled={saving || (doc.reviewStatus === 'reviewed' && !dirty)}>
+                {saving ? 'Guardando…' : 'Guardar'}
+              </button>
+            )}
+
+            {dirty && (
+              <button type="button" className="secondary" disabled={saving} onClick={onUndo}>
+                Deshacer
+              </button>
+            )}
+
+            {!locked && !confirmDiscard && (
+              <button type="button" className="secondary danger-outline" disabled={saving} onClick={onRequestDiscard}>
+                Descartar
+              </button>
+            )}
           </div>
-        )}
+
+          {!locked && confirmDiscard && (
+            <div className="inline-panel" style={{ margin: 0 }}>
+              <p className="muted">¿Descartar este documento? Deja de aparecer en el sistema.</p>
+              <div className="pair-buttons">
+                <button type="button" disabled={saving} onClick={onConfirmDiscard}>
+                  {saving ? 'Descartando…' : 'Confirmar descarte'}
+                </button>
+                <button type="button" className="secondary" disabled={saving} onClick={onCancelDiscard}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </form>
 
       {doc.lines.length > 0 && (
@@ -1125,7 +1190,7 @@ function DatosForm({
                     <span className="row-title">{line.description}</span>
                     <span className="row-amount">{money(line.lineTotal)}</span>
                   </span>
-                  {amounts !== null && <span className="row-detail">{amounts}</span>}
+                  {amounts !== null && <span className="row-detail tabular">{amounts}</span>}
                 </li>
               )
             })}

@@ -93,4 +93,30 @@ describe('DocumentForm', () => {
     expect((screen.getByLabelText('Total') as HTMLInputElement).value).toBe('')
     expect(sent[sent.length - 1].allowSuspectedDuplicate).toBe(true)
   })
+
+  it('parses Argentine DD/MM/YYYY typed dates into ISO YYYY-MM-DD', async () => {
+    const sent: DocumentInput[] = []
+    stubApi({
+      'GET /api/suppliers': () =>
+        ok(supplierList([supplierRow({ id: 'sup-1', name: 'Panadería Sol', paymentTermDays: 30 })])),
+      'POST /api/documents': (body) => {
+        sent.push(body as DocumentInput)
+        return { status: 201, body: { id: 'doc-new' } }
+      },
+    })
+
+    renderForm()
+    await screen.findByRole('option', { name: 'Panadería Sol' })
+
+    const issueInput = screen.getByLabelText('Fecha de emisión') as HTMLInputElement
+    fireEvent.change(issueInput, { target: { value: '8/10/2026' } })
+    fireEvent.blur(issueInput)
+    expect(issueInput.value).toBe('08/10/2026')
+
+    fireEvent.change(screen.getByLabelText('Total'), { target: { value: '15000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    expect(await screen.findByRole('heading', { name: 'Cuenta del proveedor' })).toBeDefined()
+    expect(sent[0].issueDate).toBe('2026-10-08')
+  })
 })

@@ -8,6 +8,7 @@ import {
   type SupplierInput,
 } from '../accounts-api'
 import { formatCuit } from '../format'
+import { IconArrowLeft } from '../Icons'
 import Field from './Field'
 import { failedSave, localError, type FieldMessages } from './form-errors'
 import { resumenPath } from './resumen-search'
@@ -75,15 +76,18 @@ function SupplierForm() {
   const title = id === undefined ? 'Proveedor nuevo' : 'Editar proveedor'
   const header = (
     <div className="top-bar">
-      <Link to={cancelPath}>Cancelar</Link>
-      <span className="top-title">{title}</span>
+      <Link className="back" to={cancelPath}>
+        <IconArrowLeft size={16} />
+        <span>Cancelar</span>
+      </Link>
     </div>
   )
 
   if (loaded.kind !== 'ready') {
     return (
-      <section className="screen">
+      <section className="screen screen-narrow">
         {header}
+        <h1>{title}</h1>
         <p className="muted">
           {loaded.kind === 'loading'
             ? 'Cargando…'
@@ -130,9 +134,10 @@ function SupplierForm() {
   }
 
   return (
-    <section className="screen">
+    <section className="screen screen-narrow">
       {header}
-      <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+      <h1>{title}</h1>
+      <form className="form-card" onSubmit={(event) => void handleSubmit(event)} noValidate>
         <Field id={`${ids}-name`} label="Nombre (como lo llaman ustedes)" error={fieldMessages.name}>
           <input id={`${ids}-name`} value={values.name} onChange={(e) => set('name', e.target.value)} />
         </Field>
@@ -155,6 +160,7 @@ function SupplierForm() {
           <Field id={`${ids}-cuit`} label="CUIT" error={fieldMessages.cuit}>
             <input
               id={`${ids}-cuit`}
+              className="mono"
               inputMode="numeric"
               value={values.cuit}
               onChange={(e) => set('cuit', e.target.value)}
@@ -185,9 +191,11 @@ function SupplierForm() {
             onChange={(e) => set('notes', e.target.value)}
           />
         </Field>
-        <p role="alert" className="error">
-          {formMessage ?? ''}
-        </p>
+        {formMessage && (
+          <p role="alert" className="error-banner">
+            {formMessage}
+          </p>
+        )}
         <button type="submit" disabled={saving}>
           {saving ? 'Guardando…' : id === undefined ? 'Guardar proveedor' : 'Guardar cambios'}
         </button>

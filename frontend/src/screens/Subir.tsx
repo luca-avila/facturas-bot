@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { uploadPhotos } from '../accounts-api'
 import { formatPageCount } from '../format'
+import { IconArrowDown, IconArrowUp, IconCamera, IconClose, IconDropzone, IconGallery } from '../Icons'
 import { FIELD_ERROR_MESSAGES, PHOTO_TOO_LARGE_MESSAGE, UPLOAD_FAILED_MESSAGE, photoFormatMessage } from '../labels'
 import { MAX_PAGES, preparePhoto, type PreparedPhoto } from '../photos'
 import { canUpload, movePage, newPage, removePage, withServerErrors, type PageProblem, type UploadPage } from './upload-pages'
@@ -34,6 +35,7 @@ function Subir() {
   const [progress, setProgress] = useState(0)
   const [message, setMessage] = useState<string | null>(null)
   const [tooMany, setTooMany] = useState(false)
+  const [dragging, setDragging] = useState(false)
   const [viewing, setViewing] = useState<number | null>(null)
   // Bumped after each preparation, so the next one starts.
   const [preparedCount, setPreparedCount] = useState(0)
@@ -92,10 +94,7 @@ function Subir() {
     files.current.delete(page.key)
   }
 
-  function addFiles(event: ChangeEvent<HTMLInputElement>) {
-    const picked = [...(event.target.files ?? [])]
-    // So the same file can be picked again.
-    event.target.value = ''
+  function queueFiles(picked: File[]) {
     const room = MAX_PAGES - pages.length
     const added = picked.slice(0, Math.max(0, room)).map((file) => {
       const page = newPage(file.name)
@@ -105,6 +104,20 @@ function Subir() {
     setTooMany(picked.length > room)
     setMessage(null)
     if (added.length > 0) setPages((current) => [...current, ...added])
+  }
+
+  function addFiles(event: ChangeEvent<HTMLInputElement>) {
+    const picked = [...(event.target.files ?? [])]
+    // So the same file can be picked again.
+    event.target.value = ''
+    queueFiles(picked)
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    setDragging(false)
+    const dropped = [...event.dataTransfer.files]
+    if (dropped.length > 0) queueFiles(dropped)
   }
 
   function remove(index: number) {
@@ -185,35 +198,37 @@ function Subir() {
   if (phase === 'uploading') {
     const percent = Math.round(progress * 100)
     return (
-      <section className="screen">
+      <section className="screen screen-narrow">
         <h1>Subiendo</h1>
-        <p className="notice">Subiendo {formatPageCount(pages.length)}…</p>
-        <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-          <span style={{ width: `${percent}%` }} />
+        <div className="form-card">
+          <p className="notice">Subiendo {formatPageCount(pages.length)}…</p>
+          <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+            <span style={{ width: `${percent}%` }} />
+          </div>
+          <p className="muted tabular">{percent} %</p>
+          <button type="button" className="secondary" onClick={() => upload.current?.abort()}>
+            Cancelar
+          </button>
         </div>
-        <p className="muted">{percent} %</p>
-        <button type="button" className="secondary" onClick={() => upload.current?.abort()}>
-          Cancelar
-        </button>
       </section>
     )
   }
 
   if (phase === 'offline') {
     return (
-      <section className="screen">
+      <section className="screen screen-narrow">
         <h1>Subiendo</h1>
-        <div className="empty">
+        <div className="form-card">
           <p className="empty-title">Se cortó la conexión.</p>
           <p className="muted">Las fotos siguen en este teléfono. Cuando vuelva la señal, reintentá.</p>
-        </div>
-        <div className="buttons">
-          <button type="button" onClick={() => void send()}>
-            Reintentar
-          </button>
-          <button type="button" className="secondary" onClick={discardAll}>
-            Descartar fotos
-          </button>
+          <div className="buttons">
+            <button type="button" onClick={() => void send()}>
+              Reintentar
+            </button>
+            <button type="button" className="secondary" onClick={discardAll}>
+              Descartar fotos
+            </button>
+          </div>
         </div>
       </section>
     )
@@ -225,31 +240,49 @@ function Subir() {
 
   if (pages.length === 0) {
     return (
-      <section className="screen">
+      <section className="screen screen-narrow">
         {inputs}
         <h1>Subir documento</h1>
-        <p className="muted">Encuadrá la hoja entera. Una foto por página.</p>
-        <div className="buttons">
-          <button type="button" onClick={() => cameraInput.current?.click()}>
-            Sacar foto
-          </button>
-          <button type="button" className="secondary" onClick={() => galleryInput.current?.click()}>
-            Galería
-          </button>
+        <div
+          className={dragging ? 'dropzone-card dragging' : 'dropzone-card'}
+          onDragOver={(event) => {
+            event.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+        >
+          <span className="dropzone-icon">
+            <IconDropzone size={24} />
+          </span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <p className="empty-title">Encuadrá la hoja entera. Una foto por página.</p>
+            <p className="hint">Formatos JPG o PNG. También podés arrastrar las fotos acá.</p>
+          </div>
+          <div className="buttons">
+            <button type="button" onClick={() => cameraInput.current?.click()}>
+              <IconCamera size={18} />
+              <span>Sacar foto</span>
+            </button>
+            <button type="button" className="secondary" onClick={() => galleryInput.current?.click()}>
+              <IconGallery size={18} />
+              <span>Galería</span>
+            </button>
+          </div>
         </div>
       </section>
     )
   }
 
   return (
-    <section className="screen">
+    <section className="screen screen-narrow">
       {inputs}
       <div className="top-bar">
         <Link className="back" to="/subidas" aria-label="Salir sin subir">
-          ✕
+          <IconClose size={18} />
+          <span>Salir</span>
         </Link>
-        <span className="top-title">{formatPageCount(pages.length)}</span>
-        <span />
+        <span className="step-pill">{formatPageCount(pages.length)}</span>
       </div>
 
       <ol className="list upload-pages">
@@ -281,7 +314,7 @@ function Subir() {
                   disabled={index === 0}
                   onClick={() => setPages(movePage(pages, index, -1))}
                 >
-                  ↑
+                  <IconArrowUp size={16} />
                 </button>
                 <button
                   type="button"
@@ -290,10 +323,10 @@ function Subir() {
                   disabled={index === pages.length - 1}
                   onClick={() => setPages(movePage(pages, index, 1))}
                 >
-                  ↓
+                  <IconArrowDown size={16} />
                 </button>
                 <button type="button" className="icon" aria-label="Quitar página" onClick={() => remove(index)}>
-                  ✕
+                  <IconClose size={16} />
                 </button>
               </span>
             </div>
@@ -325,7 +358,7 @@ function Subir() {
       {(full || tooMany) && <p className="muted">Hasta {MAX_PAGES} páginas por documento.</p>}
 
       {hasProblem && <p className="field-error">Quitá o reemplazá las páginas marcadas para subir.</p>}
-      {message !== null && <p className="field-error">{message}</p>}
+      {message !== null && <p className="error-banner">{message}</p>}
       <button type="button" disabled={!canUpload(pages)} onClick={() => void send()}>
         Subir documento
       </button>

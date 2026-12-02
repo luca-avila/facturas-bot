@@ -35,45 +35,47 @@ function SplitRows({ state }: { state: SplitState }) {
   return (
     <>
       {state.edited && (
-        <p className="notice split-edited">
+        <p className="notice callout split-edited">
           Cambiaste el reparto.{' '}
           <button type="button" className="link" onClick={state.reset}>
             Volver al sugerido
           </button>
         </p>
       )}
-      <ul className="list split-rows">
-        {split.rows.map((row) => {
-          const inputId = `${ids}-${row.documentId}`
-          const invalid = state.invalid(row.documentId)
-          const error = errors.find((e) => e.field === `applications.${row.documentId}`)
-          const message = invalid ? FIELD_ERROR_MESSAGES.application_amount_invalid : rowMessage(row, error)
-          const after = message === null && !state.pending ? effect(row) : null
-          return (
-            <li key={row.documentId} className="split-row">
-              <div className="split-row-main">
-                <label htmlFor={inputId} className="split-row-label">
-                  <span className="row-title">{documentTitle(row)}</span>
-                  <span className={row.status === 'overdue' ? 'row-detail overdue' : 'row-detail'}>{when(row)}</span>
-                  <span className="row-detail">
-                    Falta {formatMoney(row.remaining)}
-                    {after !== null && <strong className="split-after"> {after}</strong>}
-                  </span>
-                </label>
-                <input
-                  id={inputId}
-                  className="split-amount"
-                  inputMode="decimal"
-                  aria-invalid={message !== null}
-                  value={state.text(row.documentId)}
-                  onChange={(event) => state.setText(row.documentId, event.target.value)}
-                />
-              </div>
-              {message !== null && <span className="field-error">{message}</span>}
-            </li>
-          )
-        })}
-      </ul>
+      {split.rows.length > 0 && (
+        <ul className="list split-rows">
+          {split.rows.map((row) => {
+            const inputId = `${ids}-${row.documentId}`
+            const invalid = state.invalid(row.documentId)
+            const error = errors.find((e) => e.field === `applications.${row.documentId}`)
+            const message = invalid ? FIELD_ERROR_MESSAGES.application_amount_invalid : rowMessage(row, error)
+            const after = message === null && !state.pending ? effect(row) : null
+            return (
+              <li key={row.documentId} className="split-row">
+                <div className="split-row-main">
+                  <label htmlFor={inputId} className="split-row-label">
+                    <span className="row-title">{documentTitle(row)}</span>
+                    <span className={row.status === 'overdue' ? 'row-detail overdue' : 'row-detail'}>{when(row)}</span>
+                    <span className="row-detail tabular">
+                      Falta {formatMoney(row.remaining)}
+                      {after !== null && <strong className="split-after"> {after}</strong>}
+                    </span>
+                  </label>
+                  <input
+                    id={inputId}
+                    className="split-amount tabular"
+                    inputMode="decimal"
+                    aria-invalid={message !== null}
+                    value={state.text(row.documentId)}
+                    onChange={(event) => state.setText(row.documentId, event.target.value)}
+                  />
+                </div>
+                {message !== null && <span className="field-error">{message}</span>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </>
   )
 }

@@ -1,5 +1,18 @@
-import { Link, Navigate, Route, Routes } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
+import { listErrorDocuments } from './accounts-api'
 import type { SessionUser } from './api'
+import { subscribeErrorCount } from './error-count'
+import {
+  IconAlert,
+  IconFile,
+  IconInbox,
+  IconLogOut,
+  IconPayments,
+  IconPlus,
+  IconResumen,
+  IconUpload,
+} from './Icons'
 import AplicarCredito from './screens/AplicarCredito'
 import AResolver from './screens/AResolver'
 import DocumentForm from './screens/DocumentForm'
@@ -19,26 +32,130 @@ interface Props {
   onSignOut: () => void
 }
 
+function userInitial(name: string): string {
+  const trimmed = name.trim()
+  return trimmed === '' ? '?' : trimmed[0].toUpperCase()
+}
+
 function Shell({ user, onSignOut }: Props) {
+  const location = useLocation()
+  const [errorCount, setErrorCount] = useState(0)
+  const [refreshTick, setRefreshTick] = useState(0)
+  const [accountOpen, setAccountOpen] = useState(false)
+
+  useEffect(() => {
+    return subscribeErrorCount({
+      onCount: setErrorCount,
+      onInvalidate: () => setRefreshTick((n) => n + 1),
+    })
+  }, [])
+
+  useEffect(() => {
+    let current = true
+    void listErrorDocuments().then((result) => {
+      if (current && result.ok) setErrorCount(result.value.summary.count)
+    })
+    return () => {
+      current = false
+    }
+  }, [location.pathname, refreshTick])
+
+  useEffect(() => {
+    if (!accountOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [accountOpen])
+
+  const initial = userInitial(user.name)
+
   return (
-    <>
-      <header className="shell-header">
-        <Link to="/" className="brand">
-          Facturas
+    <div className="app-shell">
+      <aside className="app-sidebar" aria-label="Navegación principal">
+        <Link to="/" className="sidebar-brand">
+          <span className="brand-mark small">
+            <IconFile size={17} />
+          </span>
+          <span className="sidebar-brand-text">
+            <span className="sidebar-brand-name">Facturas</span>
+            <span className="sidebar-brand-sub">Cuentas de proveedores</span>
+          </span>
         </Link>
-        <nav className="shell-nav">
-          <Link to="/">Resumen</Link>
-          <Link to="/a-resolver">A resolver</Link>
-          <Link to="/subir">Subir</Link>
-          <Link to="/subidas">Subidas</Link>
-          <Link to="/pagos">Pagos</Link>
+
+        <Link to="/subir" className="sidebar-upload-cta">
+          <IconPlus size={18} />
+          <span>Subir documento</span>
+        </Link>
+
+        <nav className="sidebar-nav">
+          <NavLink to="/" end className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
+            <span className="sidebar-link-icon">
+              <IconResumen size={19} />
+            </span>
+            <span>Resumen</span>
+          </NavLink>
+          <NavLink
+            to="/a-resolver"
+            className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}
+          >
+            <span className="sidebar-link-icon">
+              <IconAlert size={19} />
+            </span>
+            <span>A resolver</span>
+            {errorCount > 0 && <span className="sidebar-badge tabular">{errorCount}</span>}
+          </NavLink>
+          <NavLink to="/subidas" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
+            <span className="sidebar-link-icon">
+              <IconInbox size={19} />
+            </span>
+            <span>Subidas</span>
+          </NavLink>
+          <NavLink to="/pagos" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
+            <span className="sidebar-link-icon">
+              <IconPayments size={19} />
+            </span>
+            <span>Pagos</span>
+          </NavLink>
         </nav>
-        <span className="user-name">{user.name}</span>
-        <button type="button" className="secondary" onClick={onSignOut}>
-          Cerrar sesión
+
+        <div className="sidebar-footer">
+          <div className="sidebar-user">
+            <span className="sidebar-avatar" aria-hidden="true">
+              {initial}
+            </span>
+            <div className="sidebar-user-meta">
+              <span className="sidebar-user-name">{user.name}</span>
+              <span className="sidebar-user-email">{user.email}</span>
+            </div>
+          </div>
+          <button type="button" className="sidebar-logout" onClick={onSignOut}>
+            <IconLogOut size={16} />
+            <span>Cerrar sesión</span>
+          </button>
+        </div>
+      </aside>
+
+      <header className="mobile-header">
+        <Link to="/" className="mobile-brand">
+          <span className="brand-mark small">
+            <IconFile size={17} />
+          </span>
+          <span>Facturas</span>
+        </Link>
+        <button
+          type="button"
+          className="avatar-button"
+          aria-label={`Cuenta de ${user.name}`}
+          aria-expanded={accountOpen}
+          onClick={() => setAccountOpen(true)}
+        >
+          {initial}
         </button>
       </header>
-      <main>
+
+      <main className="app-main">
         <Routes>
           <Route path="/" element={<Resumen />} />
           <Route path="/proveedores/nuevo" element={<SupplierForm />} />
@@ -57,7 +174,88 @@ function Shell({ user, onSignOut }: Props) {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-    </>
+
+      <nav className="mobile-bottom-nav" aria-label="Menú inferior">
+        <NavLink to="/" end className={({ isActive }) => (isActive ? 'mobile-nav-item active' : 'mobile-nav-item')}>
+          <span className="mobile-nav-icon">
+            <IconResumen size={20} />
+          </span>
+          <span>Resumen</span>
+        </NavLink>
+        <NavLink
+          to="/a-resolver"
+          className={({ isActive }) => (isActive ? 'mobile-nav-item active' : 'mobile-nav-item')}
+        >
+          <span className="mobile-nav-icon">
+            <IconAlert size={20} />
+            {errorCount > 0 && <span className="nav-count-badge tabular">{errorCount}</span>}
+          </span>
+          <span>A resolver</span>
+        </NavLink>
+        <NavLink
+          to="/subir"
+          className={({ isActive }) =>
+            isActive ? 'mobile-nav-item mobile-nav-upload active' : 'mobile-nav-item mobile-nav-upload'
+          }
+        >
+          <span className="mobile-nav-upload-circle">
+            <IconUpload size={22} />
+          </span>
+          <span>Subir</span>
+        </NavLink>
+        <NavLink to="/subidas" className={({ isActive }) => (isActive ? 'mobile-nav-item active' : 'mobile-nav-item')}>
+          <span className="mobile-nav-icon">
+            <IconInbox size={20} />
+          </span>
+          <span>Subidas</span>
+        </NavLink>
+        <NavLink to="/pagos" className={({ isActive }) => (isActive ? 'mobile-nav-item active' : 'mobile-nav-item')}>
+          <span className="mobile-nav-icon">
+            <IconPayments size={20} />
+          </span>
+          <span>Pagos</span>
+        </NavLink>
+      </nav>
+
+      {accountOpen && (
+        <div
+          className="sheet-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setAccountOpen(false)
+          }}
+        >
+          <div className="sheet" role="dialog" aria-modal="true" aria-label="Tu cuenta">
+            <span className="sheet-handle" aria-hidden="true" />
+            <div className="top-bar">
+              <h2 className="sheet-title">Tu cuenta</h2>
+              <button type="button" className="secondary compact-btn" onClick={() => setAccountOpen(false)}>
+                Cerrar
+              </button>
+            </div>
+            <div className="account-sheet-user">
+              <span className="account-sheet-avatar" aria-hidden="true">
+                {initial}
+              </span>
+              <div className="account-sheet-meta">
+                <span className="account-sheet-name">{user.name}</span>
+                <span className="account-sheet-email">{user.email}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setAccountOpen(false)
+                onSignOut()
+              }}
+            >
+              <IconLogOut size={18} />
+              <span>Cerrar sesión</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
