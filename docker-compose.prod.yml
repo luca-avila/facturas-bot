@@ -65,6 +65,10 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
+    networks:
+      default:
+        aliases:
+          - facturas-backend
 
   worker:
     build:

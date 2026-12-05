@@ -584,7 +584,7 @@
             </tr>
             <tr>
               <td><strong><code>web</code> (Nginx HTTP interno)</strong></td>
-              <td>Sirve el SPA compilado (<code>/index.html</code> <code>no-cache</code>, <code>/assets/*</code> <code>immutable</code>), reenvía <code>/api/*</code> a <code>backend:3000</code>, aplica rate limit en <code>/api/auth/login</code> (10 req/min + burst 10), habilita <code>75m</code> / <code>120s</code> solo en <code>/api/uploads</code> y devuelve <code>404</code> en <code>/uploads/*</code>.</td>
+              <td>Sirve el SPA compilado (<code>/index.html</code> <code>no-cache</code>, <code>/assets/*</code> <code>immutable</code>), reenvía <code>/api/*</code> a <code>facturas-backend:3000</code>, aplica rate limit en <code>/api/auth/login</code> (10 req/min + burst 10), habilita <code>75m</code> / <code>120s</code> solo en <code>/api/uploads</code> y devuelve <code>404</code> en <code>/uploads/*</code>.</td>
               <td>Usa <code>set_real_ip_from</code> para leer la IP real que entrega Caddy y no duplica HSTS ni expone fotos estáticas.</td>
             </tr>
             <tr>

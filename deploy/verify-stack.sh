@@ -211,7 +211,7 @@ for pair in "db:${DB_CID}" "backend:${BACKEND_CID}" "worker:${WORKER_CID}"; do
     fail "${svc} is unexpectedly attached to shared Caddy network ${CADDY_NET}"
   fi
 done
-if docker exec "$CADDY_CONTAINER" sh -c "nc -z -w 2 db 5432 || nc -z -w 2 backend 3000" >/dev/null 2>&1; then
+if docker exec "$CADDY_CONTAINER" sh -c "nc -z -w 2 db 5432 || nc -z -w 2 backend 3000 || nc -z -w 2 facturas-backend 3000" >/dev/null 2>&1; then
   fail "Caddy container could reach internal db or backend directly"
 fi
 if ! docker exec "$CADDY_CONTAINER" sh -c "nc -z -w 2 facturas-web 80" >/dev/null 2>&1; then
