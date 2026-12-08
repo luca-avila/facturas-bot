@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -437,5 +438,52 @@ describe('Documento', () => {
 
     expect(await screen.findByText('No pudimos mostrar el PDF acá. Podés descargarlo para verlo.')).toBeDefined()
     expect(screen.getByRole('link', { name: 'Descargar PDF' })).toBeDefined()
+  })
+
+  it('aborts the first canvas render on StrictMode remount without showing a page error', async () => {
+    const signals: AbortSignal[] = []
+    const renderPage = vi.fn((_page: number, _canvas: HTMLCanvasElement, signal?: AbortSignal) => {
+      if (signal) signals.push(signal)
+      return new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          resolve()
+          return
+        }
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+        queueMicrotask(resolve)
+      })
+    })
+    const destroy = vi.fn().mockResolvedValue(undefined)
+    loadPdfMock.mockResolvedValue({ pageCount: 1, renderPage, destroy })
+
+    stubApi({
+      'GET /api/documents/doc-pdf': () =>
+        ok(
+          documentDetail({
+            id: 'doc-pdf',
+            images: [{ id: 'img-pdf', position: 1, mimeType: 'application/pdf', pageCount: 1 }],
+          }),
+        ),
+      'GET /api/suppliers': () => ok(supplierList([])),
+      'GET /api/images/img-pdf': () => ({ status: 200, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]) }),
+    })
+
+    expect(loadPdfMock).toBeDefined()
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/documentos/doc-pdf']}>
+          <Routes>
+            <Route path="/documentos/:id" element={<Documento />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    )
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'PDF (1)' }))
+    expect(await screen.findByText('pág. 1 de 1')).toBeDefined()
+    expect(signals).toHaveLength(2)
+    expect(signals[0].aborted).toBe(true)
+    expect(signals[1].aborted).toBe(false)
+    expect(screen.queryByText('No pudimos mostrar la página 1.')).toBeNull()
   })
 })

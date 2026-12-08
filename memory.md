@@ -12,3 +12,4 @@ Format: `- YYYY-MM-DD | rule or category | what was wrong`
 - 2026-11-26 | security | Nginx matched /api/auth/login with exact =, letting trailing-slash or mixed-case variants (/api/auth/login/, /api/auth/LOGIN) bypass limit_req while Express still routed them to login
 - 2026-11-26 | security | deploy/smoke.sh echoed the password when read from an interactive terminal and passed the login JSON body in curl argv instead of stdin
 - 2026-11-26 | logic | deploy/init-cert.sh did not pass --force-renewal when replacing a prior --staging certificate, so switching from staging to production silently kept the untrusted staging cert
+- 2026-12-08 | logic | PdfCanvasPage in Documento did not cancel in-flight pdf.js renders on unmount/StrictMode remount, causing concurrent render() calls on the same canvas to fail, and PdfPages continued into pdf-viewer dynamic import after an aborted fetch

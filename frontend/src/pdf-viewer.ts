@@ -7,8 +7,19 @@ const PDF_RENDER_SCALE = 1.5
 
 export interface LoadedPdf {
   pageCount: number
-  renderPage(pageNumber: number, canvas: HTMLCanvasElement): Promise<void>
+  renderPage(pageNumber: number, canvas: HTMLCanvasElement, signal?: AbortSignal): Promise<void>
   destroy(): Promise<void>
+}
+
+interface ActiveRender {
+  cancel: () => void
+  done: Promise<void>
+}
+
+const activeRenders = new WeakMap<HTMLCanvasElement, ActiveRender>()
+
+function isRenderCancelled(error: unknown): boolean {
+  return error instanceof Error && error.name === 'RenderingCancelledException'
 }
 
 async function getPdfJs() {
@@ -63,15 +74,68 @@ export async function inspectPdfInBrowser(file: File): Promise<PdfInspectionResu
 export async function loadPdf(bytes: ArrayBuffer): Promise<LoadedPdf> {
   const pdfjs = await getPdfJs()
   const task = pdfjs.getDocument({ data: new Uint8Array(bytes) })
-  const doc = await task.promise
+  let doc: Awaited<typeof task.promise>
+  try {
+    doc = await task.promise
+  } catch (error) {
+    await task.destroy().catch(() => undefined)
+    throw error
+  }
   return {
     pageCount: doc.numPages,
-    async renderPage(pageNumber: number, canvas: HTMLCanvasElement): Promise<void> {
-      const page = await doc.getPage(pageNumber)
-      const viewport = page.getViewport({ scale: PDF_RENDER_SCALE })
-      canvas.width = Math.ceil(viewport.width)
-      canvas.height = Math.ceil(viewport.height)
-      await page.render({ canvas, viewport }).promise
+    async renderPage(pageNumber: number, canvas: HTMLCanvasElement, signal?: AbortSignal): Promise<void> {
+      const previous = activeRenders.get(canvas)
+      if (previous !== undefined) {
+        previous.cancel()
+        await previous.done
+      }
+      if (signal?.aborted) return
+
+      let cancelled = false
+      let cancelRender: (() => void) | null = null
+      const onAbort = () => {
+        cancelled = true
+        cancelRender?.()
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+
+      let resolveDone!: () => void
+      const done = new Promise<void>((resolve) => {
+        resolveDone = resolve
+      })
+      const entry: ActiveRender = {
+        cancel: () => {
+          cancelled = true
+          cancelRender?.()
+        },
+        done,
+      }
+      activeRenders.set(canvas, entry)
+
+      try {
+        const page = await doc.getPage(pageNumber)
+        if (cancelled || signal?.aborted) return
+        const viewport = page.getViewport({ scale: PDF_RENDER_SCALE })
+        canvas.width = Math.ceil(viewport.width)
+        canvas.height = Math.ceil(viewport.height)
+        const renderTask = page.render({ canvas, viewport })
+        cancelRender = () => renderTask.cancel()
+        if (cancelled || signal?.aborted) {
+          renderTask.cancel()
+        }
+        try {
+          await renderTask.promise
+        } catch (error) {
+          if (cancelled || signal?.aborted || isRenderCancelled(error)) return
+          throw error
+        }
+      } finally {
+        signal?.removeEventListener('abort', onAbort)
+        if (activeRenders.get(canvas) === entry) {
+          activeRenders.delete(canvas)
+        }
+        resolveDone()
+      }
     },
     destroy() {
       return task.destroy()

@@ -739,7 +739,9 @@ function PdfPages({
       const response = await fetch(imageUrl(image.id), { signal: controller.signal })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const bytes = await response.arrayBuffer()
+      if (!active || controller.signal.aborted) return
       const { loadPdf } = await import('../pdf-viewer')
+      if (!active || controller.signal.aborted) return
       const loaded = await loadPdf(bytes)
       if (!active || controller.signal.aborted) {
         await loaded.destroy()
@@ -806,12 +808,12 @@ function PdfCanvasPage({
   useEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null) return
-    let active = true
-    void pdf.renderPage(pageNumber, canvas).catch(() => {
-      if (active) setRenderError(true)
+    const controller = new AbortController()
+    void pdf.renderPage(pageNumber, canvas, controller.signal).catch(() => {
+      if (!controller.signal.aborted) setRenderError(true)
     })
     return () => {
-      active = false
+      controller.abort()
     }
   }, [pdf, pageNumber])
 
