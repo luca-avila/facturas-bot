@@ -5,7 +5,7 @@ import { z } from 'zod/v4';
  * `max_tokens`. Changing any of it after merge bumps `PROMPT_VERSION`, so each
  * stored result can be traced to what produced it.
  */
-export const PROMPT_VERSION = '1';
+export const PROMPT_VERSION = '2';
 
 /** Chosen from the levels that passed every sample in the extraction test (system-design.md). */
 export const EXTRACTION_EFFORT: ExtractionEffort = 'medium';
@@ -15,7 +15,7 @@ export type ExtractionEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 /** Thinking counts toward it, so a long invoice isn't cut off. */
 export const MAX_TOKENS = 16_000;
 
-export const PROMPT = `These photos are the pages of one document that a restaurant in Argentina received from a supplier, in page order. Read it and fill in the schema.
+export const PROMPT = `These photos or PDF pages are one document that a restaurant in Argentina received from a supplier, in page order. Read it and fill in the schema.
 
 - Copy what is printed. When a field isn't printed, can't be read, or you aren't sure, use null. Never guess, and never work out a value that isn't printed.
 - Amounts are decimal strings with a dot for decimals and no thousands separator or currency sign. Argentine documents print "1.234,50", which is "1234.50". Amounts are positive, also on a credit note.
@@ -23,9 +23,10 @@ export const PROMPT = `These photos are the pages of one document that a restaur
 - The supplier is the issuer, in the header. The restaurant is the customer. Several CUITs can appear on the page: never put the customer's CUIT in supplierCuit.
 - A factura A can print several "Neto" lines, one per IVA rate, such as 10.5% and 21%. The subtotal is the sum of all the Neto lines. Each IVA line is a separate tax, with its own Neto as its base.
 - "Per. IVA" and "Per. IIBB <jurisdiction>" are perceptions, not IVA. Extract each one as its own tax, even when it is 0.00. They add to the total: total = sum of the Netos + sum of the IVA lines + sum of the perceptions.
+- Argentine ARCA/AFIP PDFs often contain multiple pages labeled "ORIGINAL", "DUPLICADO", and "TRIPLICADO" of the same comprobante. Extract the comprobante once without duplicating lines or taxes across copies.
 - The CAE expiry date (Fecha de Vto. de CAE, Vto. CAE) is not a payment due date. It goes in caeDueDate only.
 - Ignore handwriting, stamps, highlighter, and text showing through from the back of the page or from another page.
-- If the photos don't show an invoice, a delivery note or a credit note, set isDocument to false and type to "other", leave every other field null and the lists empty.`;
+- If the document doesn't show an invoice, a delivery note or a credit note, set isDocument to false and type to "other", leave every other field null and the lists empty.`;
 
 // No .int(), .regex() or .min(): parse() throws on a value that breaks the
 // schema, so one odd field would fail the whole attempt. The mapping checks
@@ -49,7 +50,7 @@ export const EXTRACTION_SCHEMA = z.object({
   isDocument: z
     .boolean()
     .describe(
-      'True only if the photos show an invoice (factura), a delivery note (remito) or a credit note (nota de crédito).',
+      'True only if the document shows an invoice (factura), a delivery note (remito) or a credit note (nota de crédito).',
     ),
   type: z
     .enum(['invoice', 'delivery_note', 'credit_note', 'other'])

@@ -32,6 +32,7 @@ const MIME_TYPES: readonly PageImage['mimeType'][] = [
   'image/jpeg',
   'image/png',
   'image/webp',
+  'application/pdf',
 ];
 
 function isPageMimeType(value: string): value is PageImage['mimeType'] {

@@ -1,5 +1,5 @@
 import { FakeLlm } from '../../test/fake-llm.js';
-import { jpeg, png } from '../../test/photos.js';
+import { jpeg, pdf, png } from '../../test/photos.js';
 import { createAnthropicClient } from './anthropic-client.js';
 import { ExtractionCall } from './extraction-call.js';
 import type { PageImage } from './extraction-request.js';
@@ -99,6 +99,30 @@ describe('ExtractionCall', () => {
     expect(Object.keys(config.format.schema.properties)).toEqual(
       Object.keys(OUTPUT),
     );
+  });
+
+  it('sends a PDF as a document block before the prompt', async () => {
+    const pdfBytes = pdf({ pages: 2 });
+    fake.reply(OUTPUT);
+    await call.run([{ mimeType: 'application/pdf', bytes: pdfBytes }]);
+
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests[0].body.messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'document',
+            source: {
+              type: 'base64',
+              media_type: 'application/pdf',
+              data: pdfBytes.toString('base64'),
+            },
+          },
+          { type: 'text', text: PROMPT },
+        ],
+      },
+    ]);
   });
 
   it('uses the default effort when none is passed', async () => {
