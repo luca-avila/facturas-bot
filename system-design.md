@@ -124,10 +124,11 @@ documents
 
 document_images
   document_id        fk documents, not null
-  position           int, not null         page order, unique per document
+  position           int, not null         page order, unique per document (1 for PDFs)
   storage_key        text, not null
   mime_type          text, not null
-  width, height      int, not null
+  width, height      int                   positive for images, null for PDFs
+  page_count         int                   1..10 for PDFs, null for images
   size_bytes         int, not null
   sha256             char(64), not null
 
@@ -276,9 +277,10 @@ This rule also removes the riskiest misread in the pipeline. A CAE expiry mistak
 - Long side up to 2200 px, JPEG quality around 0.85. Haiku 5.5 reads up to 2,576 px and 4,784 visual tokens and downscales anything larger. On a 3:4 phone photo the token limit comes first: 2200 px fits, and 2400 px would be shrunk again by the API.
 - Apply EXIF orientation, which the browser does when it decodes the photo. No grayscale, thresholding or sharpening.
 - If compression fails, upload the original when it's JPEG, PNG or WebP and under 7 MB. Otherwise, reject it with a clear message. The API takes up to 10 MB per image after base64 encoding, and it doesn't accept HEIC.
+- PDFs (one file per document, 1–10 pages, up to 20 MiB) skip canvas re-encoding and go up as their original bytes (`E5`), checked in the browser for size, encryption, and page count via lazy-loaded `pdfjs-dist`. PDFs and photos cannot be mixed in the same upload.
 - Not `browser-image-compression`: by default it runs in a web worker that loads the library from a CDN, and when its result is larger than the original it lowers the quality again, up to ten times, with no way to turn that off.
 
-**Upload.** One document can take several photos. Files are written to `UPLOAD_DIR`, then one transaction creates the document, its images and its job. Images are served through an authenticated endpoint, never as public static files. The server stores and sends the bytes as they arrive, because each extra lossy pass hurts legibility.
+**Upload.** One document holds either 1–10 photos (up to 7 MiB each) or 1 PDF (1–10 pages, up to 20 MiB). The backend detects type from magic bytes only, validates PDFs with `pdf-lib` (rejecting encrypted, corrupt, or >10-page PDFs), and writes raw bytes to `UPLOAD_DIR`, then one transaction creates the document, its `document_images` rows, and its `extraction_jobs` row. Files are served through the authenticated `/api/images/:id` endpoint with `sandbox` CSP and `X-Frame-Options: DENY` (never as public static files); *Documento* renders PDF pages onto `<canvas>` with lazy-loaded `pdfjs-dist` alongside a download link. The server stores and sends the bytes as they arrive, because each extra lossy pass hurts legibility (E5).
 
 **Worker.** A separate container from the backend image, running one job at a time. Volume is about five documents a working day, so there's no need for Redis or concurrency. It claims jobs with `FOR UPDATE SKIP LOCKED`, holds a lease in `locked_until`, and retries three times with backoff before ending in `extraction_failed`. Those are the only retries: set `maxRetries: 0` in the SDK so they don't multiply.
 
@@ -290,7 +292,7 @@ This rule also removes the riskiest misread in the pipeline. A CAE expiry mistak
 - The attempt number is the fencing token. Claiming increments `attempts` and commits before the call. Every later write locks the job and checks `status = 'running' AND attempts = <claimed>`, so a worker that stalled past its lease can't write a second result.
 - The claim reads `$now` from `now()` in `clock.ts`, never SQL `now()`. A running job whose lease expired after its last attempt ends as `extraction_failed` with no call.
 
-**Call.** `client.messages.parse()` from `@anthropic-ai/sdk`, with a Zod schema through `output_config: { format: zodOutputFormat(schema) }`, and the images before the text. The model comes from `LLM_MODEL` (`claude-haiku-5-5`).
+**Call.** `client.messages.parse()` from `@anthropic-ai/sdk`, with a Zod schema through `output_config: { format: zodOutputFormat(schema) }`, and the pages (`image` blocks for photos, `document` block with `application/pdf` for PDFs) before the text. The model comes from `LLM_MODEL` (`claude-haiku-5-5`).
 
 - Set `output_config.effort` explicitly. Haiku's default is `medium`, and the extraction test decides the level.
 - Thinking is on by default and counts toward `max_tokens`. Use around 16,000 so a long invoice doesn't get cut off.
@@ -312,7 +314,7 @@ Measured on 2026-11-25 with `claude-haiku-5-5` and the five samples, one page ea
 - The worker uses `medium`, by the user's choice, though `low` also passed. That's about US$2 a year at current volume.
 - A white 1650×2200 image counts 4,664 tokens, under the 4,784 at which Haiku 5.5 downscales, so the 2200 px setting holds.
 
-**Prompt.** The schema mirrors the tables above. Numbers are decimal strings, dates are ISO, and anything unreadable is `null`, never a guess. The prompt must say that the CAE expiry is not a payment due date, and it must ignore handwriting, highlighter and text showing through from other pages.
+**Prompt.** The schema mirrors the tables above. Numbers are decimal strings, dates are ISO, and anything unreadable is `null`, never a guess. The prompt (`PROMPT_VERSION = '2'`) covers both photos and PDFs, says that Argentine ARCA/AFIP multi-copy PDFs (`ORIGINAL`, `DUPLICADO`, `TRIPLICADO`) must be extracted once without duplicating lines or taxes, says that the CAE expiry is not a payment due date, and ignores handwriting, highlighter and text showing through from other pages.
 
 **Learning from corrections.** Comparing `extraction_jobs.raw_output` with the final data of `reviewed` documents gives a free evaluation dataset, tied to `model` and `prompt_version`.
 
