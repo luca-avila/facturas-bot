@@ -1,5 +1,15 @@
-import { gif, heic, jpeg, png, sha256, webp } from '../../test/photos.js';
-import { inspectPhoto } from './photo.js';
+import {
+  corruptPdf,
+  encryptedPdf,
+  gif,
+  heic,
+  jpeg,
+  pdf,
+  png,
+  sha256,
+  webp,
+} from '../../test/photos.js';
+import { inspectPdf, inspectPhoto } from './photo.js';
 
 describe('inspectPhoto', () => {
   it.each([
@@ -57,5 +67,64 @@ describe('inspectPhoto', () => {
     ['a PNG 0 pixels high', png({ width: 10, height: 0 })],
   ])('returns null for %s', (_, bytes) => {
     expect(inspectPhoto(bytes)).toBeNull();
+  });
+});
+
+describe('inspectPdf', () => {
+  it.each([1, 3, 10])('reads a %i-page PDF', async (pages) => {
+    const bytes = pdf({ pages });
+    await expect(inspectPdf(bytes)).resolves.toEqual({
+      ok: true,
+      file: {
+        mimeType: 'application/pdf',
+        extension: 'pdf',
+        pageCount: pages,
+        sizeBytes: bytes.length,
+        sha256: sha256(bytes),
+      },
+    });
+  });
+
+  it('never changes the bytes', async () => {
+    const bytes = pdf({ pages: 2 });
+    const copy = Buffer.from(bytes);
+    await inspectPdf(bytes);
+    expect(bytes.equals(copy)).toBe(true);
+  });
+
+  it.each<[string, Buffer]>([
+    ['a JPEG', jpeg()],
+    ['text', Buffer.from('not a pdf')],
+    ['empty bytes', Buffer.alloc(0)],
+    ['a PDF preceded by whitespace', Buffer.concat([Buffer.from(' '), pdf()])],
+  ])('returns not_pdf for %s', async (_, bytes) => {
+    await expect(inspectPdf(bytes)).resolves.toEqual({
+      ok: false,
+      reason: 'not_pdf',
+    });
+  });
+
+  it('returns encrypted for a password-protected PDF', async () => {
+    await expect(inspectPdf(encryptedPdf())).resolves.toEqual({
+      ok: false,
+      reason: 'encrypted',
+    });
+  });
+
+  it.each<[string, Buffer]>([
+    ['a corrupt PDF', corruptPdf()],
+    ['a 0-page PDF', pdf({ pages: 0 })],
+  ])('returns invalid for %s', async (_, bytes) => {
+    await expect(inspectPdf(bytes)).resolves.toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+  });
+
+  it('returns too_many_pages for an 11-page PDF', async () => {
+    await expect(inspectPdf(pdf({ pages: 11 }))).resolves.toEqual({
+      ok: false,
+      reason: 'too_many_pages',
+    });
   });
 });

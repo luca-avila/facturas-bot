@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { imageSize } from 'image-size';
+import { EncryptedPDFError, PDFDocument } from 'pdf-lib';
 
 /** The spec's "under 7 MB" for originals. In base64 it still fits the API's 10 MB per image. */
 export const MAX_PHOTO_BYTES = 7 * 1024 * 1024;
+/** Fits under MAX_IMAGE_BYTES_PER_CALL (22 MB) and Anthropic's 32 MB request limit. */
+export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 export const MAX_PAGES = 10;
 
 export interface Photo {
@@ -16,6 +19,22 @@ export interface Photo {
   sha256: string;
 }
 
+export interface PdfFile {
+  mimeType: 'application/pdf';
+  extension: 'pdf';
+  pageCount: number;
+  sizeBytes: number;
+  /** Lowercase hex digest of the bytes. */
+  sha256: string;
+}
+
+export type PdfInspection =
+  | { ok: true; file: PdfFile }
+  | {
+      ok: false;
+      reason: 'not_pdf' | 'encrypted' | 'invalid' | 'too_many_pages';
+    };
+
 const TYPES = {
   jpg: 'image/jpeg',
   png: 'image/png',
@@ -28,6 +47,19 @@ function isAccepted(type: string | undefined): type is Photo['extension'] {
 
 function isPositiveInteger(value: number): boolean {
   return Number.isInteger(value) && value > 0;
+}
+
+const ENCRYPTED_PDF_MESSAGE = new EncryptedPDFError().message;
+
+function isEncryptedPdfError(error: unknown): boolean {
+  return (
+    error instanceof EncryptedPDFError ||
+    (error instanceof Error && error.message === ENCRYPTED_PDF_MESSAGE)
+  );
+}
+
+function sha256Hex(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
 }
 
 /**
@@ -59,6 +91,43 @@ export function inspectPhoto(bytes: Buffer): Photo | null {
     width: turned ? size.height : size.width,
     height: turned ? size.width : size.height,
     sizeBytes: bytes.length,
-    sha256: createHash('sha256').update(bytes).digest('hex'),
+    sha256: sha256Hex(bytes),
+  };
+}
+
+/**
+ * Inspects a PDF buffer from its magic bytes (`%PDF-` at offset 0) and structure
+ * via `pdf-lib`. Rejects encrypted, corrupt/0-page, or > MAX_PAGES PDFs without
+ * altering the bytes (E5).
+ */
+export async function inspectPdf(bytes: Buffer): Promise<PdfInspection> {
+  if (bytes.length < 5 || bytes.subarray(0, 5).toString('ascii') !== '%PDF-') {
+    return { ok: false, reason: 'not_pdf' };
+  }
+  let pageCount: number;
+  try {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: false });
+    pageCount = doc.getPageCount();
+  } catch (error) {
+    return {
+      ok: false,
+      reason: isEncryptedPdfError(error) ? 'encrypted' : 'invalid',
+    };
+  }
+  if (!isPositiveInteger(pageCount)) {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (pageCount > MAX_PAGES) {
+    return { ok: false, reason: 'too_many_pages' };
+  }
+  return {
+    ok: true,
+    file: {
+      mimeType: 'application/pdf',
+      extension: 'pdf',
+      pageCount,
+      sizeBytes: bytes.length,
+      sha256: sha256Hex(bytes),
+    },
   };
 }
