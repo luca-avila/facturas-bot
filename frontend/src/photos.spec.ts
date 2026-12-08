@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { type Encode, preparePhoto, scaledSize } from './photos'
+import { type Encode, type InspectPdf, MAX_PDF_BYTES, preparePhoto, prepareUploadFile, scaledSize } from './photos'
 
 const SEVEN_MIB = 7 * 1024 * 1024
 
@@ -67,5 +67,73 @@ describe('scaledSize', () => {
 
   it('throws on a zero size', () => {
     expect(() => scaledSize(0, 100, 2200)).toThrow()
+  })
+})
+
+describe('prepareUploadFile', () => {
+  it('skips canvas encoding for PDFs and returns the original file untouched', async () => {
+    const original = file('factura.pdf', 'application/pdf', 1234)
+    const encode = vi.fn<Encode>()
+    const inspectPdf = vi.fn<InspectPdf>(() => Promise.resolve({ ok: true, pageCount: 3 }))
+
+    const result = await prepareUploadFile(original, { encode, inspectPdf })
+
+    expect(encode).not.toHaveBeenCalled()
+    expect(inspectPdf).toHaveBeenCalledWith(original)
+    expect(result).toEqual({ ok: true, kind: 'pdf', blob: original, pageCount: 3 })
+  })
+
+  it('recognizes a PDF by .pdf extension when type is empty', async () => {
+    const original = file('factura.PDF', '', 1234)
+    const inspectPdf = vi.fn<InspectPdf>(() => Promise.resolve({ ok: true, pageCount: 1 }))
+
+    const result = await prepareUploadFile(original, { encode: failing, inspectPdf })
+
+    expect(result).toEqual({ ok: true, kind: 'pdf', blob: original, pageCount: 1 })
+  })
+
+  it('accepts a PDF of exactly 20 MiB and rejects one byte over 20 MiB', async () => {
+    const inspectPdf = vi.fn<InspectPdf>(() => Promise.resolve({ ok: true, pageCount: 2 }))
+    const exact = file('exact.pdf', 'application/pdf', MAX_PDF_BYTES)
+    const over = file('over.pdf', 'application/pdf', MAX_PDF_BYTES + 1)
+
+    expect(await prepareUploadFile(exact, { inspectPdf })).toEqual({
+      ok: true,
+      kind: 'pdf',
+      blob: exact,
+      pageCount: 2,
+    })
+    expect(await prepareUploadFile(over, { inspectPdf })).toEqual({
+      ok: false,
+      kind: 'pdf',
+      problem: 'too_large',
+    })
+    expect(inspectPdf).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['pdf_encrypted', 'pdf_too_many_pages', 'pdf_invalid'] as const)(
+    'propagates %s from inspectPdf',
+    async (problem) => {
+      const original = file('bad.pdf', 'application/pdf', 500)
+      const inspectPdf: InspectPdf = () => Promise.resolve({ ok: false, problem })
+
+      expect(await prepareUploadFile(original, { inspectPdf })).toEqual({
+        ok: false,
+        kind: 'pdf',
+        problem,
+      })
+    },
+  )
+
+  it('compresses photos via preparePhoto', async () => {
+    const original = file('IMG_1.jpg', 'image/jpeg', 5000)
+    const compressed = new Blob([new Uint8Array(800)], { type: 'image/jpeg' })
+    const encode = vi.fn<Encode>(() => Promise.resolve(compressed))
+
+    expect(await prepareUploadFile(original, { encode })).toEqual({
+      ok: true,
+      kind: 'photo',
+      blob: compressed,
+    })
   })
 })

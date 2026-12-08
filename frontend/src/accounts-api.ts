@@ -78,6 +78,10 @@ export type FieldErrorCode =
   | 'photo_type_invalid'
   | 'photo_repeated'
   | 'photo_in_other_document'
+  | 'pdf_encrypted'
+  | 'pdf_too_many_pages'
+  | 'pdf_invalid'
+  | 'upload_mixed_types'
 
 export interface FieldError {
   field: string
@@ -398,7 +402,7 @@ export interface DocumentDetail {
   reviewedOn: string | null
   reviewedTime: string | null
   /** By position. Empty for a manual document. */
-  images: { id: string; position: number }[]
+  images: { id: string; position: number; mimeType: string; pageCount: number | null }[]
   supplier: { id: string; name: string; paymentTermDays: number | null } | null
   issueDate: string | null
   dueDate: string | null

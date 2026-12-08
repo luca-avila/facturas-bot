@@ -3,14 +3,22 @@
 import type { FieldErrorCode, PageError } from '../accounts-api'
 import { MAX_PAGES } from '../photos'
 
+export type PageKind = 'photo' | 'pdf'
+
 export type PageProblem =
   | { kind: 'format'; format: string | null }
   | { kind: 'too_large' }
+  | { kind: 'pdf_too_large' }
+  | { kind: 'pdf_encrypted' }
+  | { kind: 'pdf_too_many_pages' }
+  | { kind: 'pdf_invalid' }
   | { kind: 'server'; code: FieldErrorCode; documentId: string | null }
 
 export interface UploadPage {
   key: number
   fileName: string
+  kind: PageKind
+  pageCount: number | null
   state: 'preparing' | 'ready' | 'problem'
   blob: Blob | null
   previewUrl: string | null
@@ -22,8 +30,17 @@ export interface UploadPage {
 let nextKey = 1
 
 /** A page for a picked file, before it's prepared. */
-export function newPage(fileName: string): UploadPage {
-  return { key: nextKey++, fileName, state: 'preparing', blob: null, previewUrl: null, problem: null }
+export function newPage(fileName: string, kind: PageKind = 'photo'): UploadPage {
+  return {
+    key: nextKey++,
+    fileName,
+    kind,
+    pageCount: null,
+    state: 'preparing',
+    blob: null,
+    previewUrl: null,
+    problem: null,
+  }
 }
 
 /** Moves the page at `index` by `delta`. Nothing happens at either end. */
@@ -54,11 +71,17 @@ export function withServerErrors(sent: UploadPage[], errors: PageError[]): Uploa
   })
 }
 
-/** From 1 to `MAX_PAGES` pages, every one ready, with no problem. */
+/** Either 1 ready PDF (1..MAX_PAGES) or 1..MAX_PAGES ready photos, with no problem. */
 export function canUpload(pages: UploadPage[]): boolean {
-  return (
-    pages.length >= 1 &&
-    pages.length <= MAX_PAGES &&
-    pages.every((page) => page.state === 'ready' && page.problem === null)
-  )
+  if (pages.length === 0) return false
+  if (!pages.every((page) => page.state === 'ready' && page.problem === null)) return false
+  if (pages.some((page) => page.kind === 'pdf')) {
+    return (
+      pages.length === 1 &&
+      pages[0].pageCount !== null &&
+      pages[0].pageCount >= 1 &&
+      pages[0].pageCount <= MAX_PAGES
+    )
+  }
+  return pages.length <= MAX_PAGES
 }

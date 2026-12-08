@@ -1889,7 +1889,8 @@ button.tab.selected {
   width: 100%;
 }
 
-.document-page img {
+.document-page img,
+.document-page canvas {
   display: block;
   width: 100%;
   height: auto;
@@ -1898,6 +1899,17 @@ button.tab.selected {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-alt);
+}
+
+.document-pdf {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.document-pdf-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .data-list {
@@ -2144,13 +2156,20 @@ button.tab.selected {
   object-fit: cover;
 }
 
-.thumb-empty {
+.thumb-empty,
+.thumb-pdf {
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
+}
+
+.thumb-pdf {
+  background: var(--accent-soft);
+  color: var(--ink);
+  letter-spacing: 0.04em;
 }
 
 .upload-page-title {

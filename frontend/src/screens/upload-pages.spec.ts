@@ -5,6 +5,10 @@ function ready(name: string): UploadPage {
   return { ...newPage(name), state: 'ready', blob: new Blob(['x']), previewUrl: `blob:${name}` }
 }
 
+function readyPdf(name: string, pageCount: number | null = 3): UploadPage {
+  return { ...newPage(name, 'pdf'), pageCount, state: 'ready', blob: new Blob(['%PDF-1.4']) }
+}
+
 const names = (pages: UploadPage[]) => pages.map((page) => page.fileName)
 
 describe('movePage', () => {
@@ -75,6 +79,20 @@ describe('canUpload', () => {
   it('is false with a ready page that still carries a problem', () => {
     const marked: UploadPage = { ...ready('b'), problem: { kind: 'format', format: 'HEIC' } }
     expect(canUpload([ready('a'), marked])).toBe(false)
+  })
+
+  it('is true for 1 ready PDF with 1 to 10 pages', () => {
+    expect(canUpload([readyPdf('a.pdf', 1)])).toBe(true)
+    expect(canUpload([readyPdf('b.pdf', 10)])).toBe(true)
+  })
+
+  it('is false for a PDF with invalid pageCount, problems, or mixed with other pages', () => {
+    expect(canUpload([readyPdf('a.pdf', null)])).toBe(false)
+    expect(canUpload([readyPdf('a.pdf', 0)])).toBe(false)
+    expect(canUpload([readyPdf('a.pdf', 11)])).toBe(false)
+    expect(canUpload([{ ...readyPdf('a.pdf', 2), state: 'problem', problem: { kind: 'pdf_encrypted' } }])).toBe(false)
+    expect(canUpload([readyPdf('a.pdf', 2), ready('b.jpg')])).toBe(false)
+    expect(canUpload([readyPdf('a.pdf', 2), readyPdf('b.pdf', 2)])).toBe(false)
   })
 })
 

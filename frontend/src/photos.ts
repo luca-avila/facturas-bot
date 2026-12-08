@@ -7,6 +7,8 @@ export const LONG_SIDE_MAX_PX = 2200
 export const JPEG_QUALITY = 0.85
 /** The backend's limit for one photo, 7 MiB. */
 export const MAX_PHOTO_BYTES = 7 * 1024 * 1024
+/** The backend's limit for one PDF, 20 MiB. */
+export const MAX_PDF_BYTES = 20 * 1024 * 1024
 export const MAX_PAGES = 10
 /** What the backend accepts when the original goes up uncompressed. */
 export const ORIGINAL_TYPES: readonly string[] = ['image/jpeg', 'image/png', 'image/webp']
@@ -60,6 +62,25 @@ export type PreparedPhoto =
   | { ok: false; problem: 'format'; format: string | null }
   | { ok: false; problem: 'too_large' }
 
+export type PdfProblem = 'pdf_encrypted' | 'pdf_too_many_pages' | 'pdf_invalid'
+
+export type PdfInspectionResult =
+  | { ok: true; pageCount: number }
+  | { ok: false; problem: PdfProblem }
+
+export type InspectPdf = (file: File) => Promise<PdfInspectionResult>
+
+export type PreparedUploadFile =
+  | { ok: true; kind: 'photo'; blob: Blob }
+  | { ok: true; kind: 'pdf'; blob: Blob; pageCount: number }
+  | { ok: false; kind: 'photo'; problem: 'format'; format: string | null }
+  | { ok: false; kind: 'photo'; problem: 'too_large' }
+  | { ok: false; kind: 'pdf'; problem: 'too_large' | PdfProblem }
+
+export function isPdfFile(file: File): boolean {
+  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+}
+
 /** "IMG_1.HEIC" → "HEIC", null without an extension. */
 function extensionOf(name: string): string | null {
   const dot = name.lastIndexOf('.')
@@ -83,4 +104,30 @@ export async function preparePhoto(file: File, encode: Encode = encodeInBrowser)
   }
   if (blob.size > MAX_PHOTO_BYTES) return { ok: false, problem: 'too_large' }
   return { ok: true, blob }
+}
+
+/**
+ * Prepares a picked upload file: PDFs bypass canvas compression (E5) and are
+ * checked for size and page count/encryption; photos go through `preparePhoto`.
+ */
+export async function prepareUploadFile(
+  file: File,
+  options: { encode?: Encode; inspectPdf?: InspectPdf } = {},
+): Promise<PreparedUploadFile> {
+  if (isPdfFile(file)) {
+    if (file.size > MAX_PDF_BYTES) {
+      return { ok: false, kind: 'pdf', problem: 'too_large' }
+    }
+    const inspect = options.inspectPdf ?? (await import('./pdf-viewer')).inspectPdfInBrowser
+    const inspected = await inspect(file)
+    if (!inspected.ok) {
+      return { ok: false, kind: 'pdf', problem: inspected.problem }
+    }
+    return { ok: true, kind: 'pdf', blob: file, pageCount: inspected.pageCount }
+  }
+  const result = await preparePhoto(file, options.encode)
+  if (result.ok) return { ok: true, kind: 'photo', blob: result.blob }
+  return result.problem === 'format'
+    ? { ok: false, kind: 'photo', problem: 'format', format: result.format }
+    : { ok: false, kind: 'photo', problem: 'too_large' }
 }

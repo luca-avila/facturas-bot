@@ -22,7 +22,7 @@ function makeDoc(overrides: Partial<DocumentDetail> = {}): DocumentDetail {
     reviewedByName: null,
     reviewedOn: null,
     reviewedTime: null,
-    images: [{ id: 'img1', position: 1 }],
+    images: [{ id: 'img1', position: 1, mimeType: 'image/jpeg', pageCount: null }],
     supplier: { id: 's1', name: 'Proveedor 1', paymentTermDays: 30 },
     issueDate: '2026-10-01',
     dueDate: '2026-10-31',
