@@ -81,7 +81,12 @@ export interface DocumentDetail {
   reviewedOn: string | null;
   reviewedTime: string | null;
   /** By position. Empty for a manual document. */
-  images: { id: string; position: number }[];
+  images: {
+    id: string;
+    position: number;
+    mimeType: string;
+    pageCount: number | null;
+  }[];
   supplier: { id: string; name: string; paymentTermDays: number | null } | null;
   issueDate: string | null;
   dueDate: string | null;
@@ -315,7 +320,7 @@ export class DocumentsService {
         const images = await tx.documentImage.findMany({
           where: { documentId: id },
           orderBy: { position: 'asc' },
-          select: { id: true, position: true },
+          select: { id: true, position: true, mimeType: true, pageCount: true },
         });
         const lines = await tx.$queryRaw<DocumentLineDetail[]>`
           SELECT position, product_code AS "productCode", description,

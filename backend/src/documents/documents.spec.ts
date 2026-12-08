@@ -960,8 +960,35 @@ describe('documents', () => {
       }
       const res = await read(id).expect(200);
       expect((res.body as { images: unknown }).images).toEqual([
-        { id: imageIds[1], position: 1 },
-        { id: imageIds[2], position: 2 },
+        { id: imageIds[1], position: 1, mimeType: 'image/jpeg', pageCount: null },
+        { id: imageIds[2], position: 2, mimeType: 'image/jpeg', pageCount: null },
+      ]);
+    });
+
+    it('returns mimeType and pageCount for a PDF upload', async () => {
+      const { id } = await prisma.document.create({
+        data: {
+          source: 'upload',
+          reviewStatus: 'processing',
+          createdById: ana.id,
+        },
+      });
+      const image = await prisma.documentImage.create({
+        data: {
+          documentId: id,
+          position: 1,
+          storageKey: `${randomUUID()}.pdf`,
+          mimeType: 'application/pdf',
+          width: null,
+          height: null,
+          pageCount: 3,
+          sizeBytes: 1024,
+          sha256: createHash('sha256').update(randomUUID()).digest('hex'),
+        },
+      });
+      const res = await read(id).expect(200);
+      expect((res.body as { images: unknown }).images).toEqual([
+        { id: image.id, position: 1, mimeType: 'application/pdf', pageCount: 3 },
       ]);
     });
 

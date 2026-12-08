@@ -10,9 +10,18 @@ import {
   signIn,
   type CreatedTestUser,
 } from '../../test/app.js';
-import { gif, heic, jpeg, png, sha256 } from '../../test/photos.js';
+import {
+  corruptPdf,
+  encryptedPdf,
+  gif,
+  heic,
+  jpeg,
+  pdf,
+  png,
+  sha256,
+} from '../../test/photos.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { MAX_PHOTO_BYTES } from './photo.js';
+import { MAX_PDF_BYTES, MAX_PHOTO_BYTES } from './photo.js';
 
 /** 23:30 on 2026-11-18 in Buenos Aires. */
 const NOW = '2026-11-19T02:30:00.000Z';
@@ -224,8 +233,18 @@ describe('uploads', () => {
         reviewedOn: null,
         reviewedTime: null,
         images: [
-          { id: images[0].id, position: 1 },
-          { id: images[1].id, position: 2 },
+          {
+            id: images[0].id,
+            position: 1,
+            mimeType: 'image/jpeg',
+            pageCount: null,
+          },
+          {
+            id: images[1].id,
+            position: 2,
+            mimeType: 'image/png',
+            pageCount: null,
+          },
         ],
         supplier: null,
         issueDate: null,
@@ -624,6 +643,182 @@ describe('uploads', () => {
         .set('X-Requested-With', 'XMLHttpRequest')
         .attach('photos', jpeg(), 'pagina-1')
         .expect(401);
+    });
+  });
+
+  describe('PDF uploads', () => {
+    it.each([1, 10])(
+      'accepts a %i-page PDF, stores original bytes untouched, and queues extraction',
+      async (pages) => {
+        const bytes = pdf({ pages });
+        const filesBefore = files();
+        const res = await http()
+          .post('/api/uploads')
+          .set('Cookie', `session=${session}`)
+          .set('X-Requested-With', 'XMLHttpRequest')
+          .attach('photos', bytes, {
+            filename: 'factura.pdf',
+            contentType: 'application/pdf',
+          })
+          .expect(201);
+        const { id, alreadyUploaded } = created(res);
+        expect(alreadyUploaded).toBe(false);
+
+        const images = await prisma.documentImage.findMany({
+          where: { documentId: id },
+        });
+        expect(images).toMatchObject([
+          {
+            position: 1,
+            mimeType: 'application/pdf',
+            width: null,
+            height: null,
+            pageCount: pages,
+            sizeBytes: bytes.length,
+            sha256: sha256(bytes),
+          },
+        ]);
+        expect(images[0].storageKey).toMatch(/\.pdf$/);
+        expect(
+          sha256(readFileSync(path.join(uploadDir, images[0].storageKey))),
+        ).toBe(sha256(bytes));
+        expect(
+          [...files()].filter((file) => !filesBefore.has(file)),
+        ).toEqual([images[0].storageKey]);
+
+        const jobs = await prisma.extractionJob.findMany({
+          where: { documentId: id },
+        });
+        expect(jobs).toMatchObject([
+          { status: 'queued', attempts: 0, runAfter: new Date(NOW) },
+        ]);
+        const entries = await prisma.auditLog.findMany({
+          where: { entityId: id },
+        });
+        expect(entries).toMatchObject([
+          { entity: 'documents', action: 'create', userId: ana.id, before: null },
+        ]);
+
+        const detail = await http()
+          .get(`/api/documents/${id}`)
+          .set('Cookie', `session=${session}`)
+          .expect(200);
+        expect((detail.body as { images: unknown }).images).toEqual([
+          {
+            id: images[0].id,
+            position: 1,
+            mimeType: 'application/pdf',
+            pageCount: pages,
+          },
+        ]);
+
+        const served = await getImage(images[0].id).expect(200);
+        expect(served.headers).toMatchObject({
+          'content-type': 'application/pdf',
+          'content-length': String(bytes.length),
+          'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy':
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        });
+        expect(sha256(served.body as Buffer)).toBe(sha256(bytes));
+      },
+    );
+
+    it('detects PDF from magic bytes even when Content-Type is image/jpeg', async () => {
+      const bytes = pdf({ pages: 2 });
+      const res = await post([bytes]).expect(201);
+      const [image] = await prisma.documentImage.findMany({
+        where: { documentId: created(res).id },
+      });
+      expect(image).toMatchObject({
+        mimeType: 'application/pdf',
+        pageCount: 2,
+      });
+      expect(image.storageKey).toMatch(/\.pdf$/);
+    });
+
+    it('deduplicates identical PDFs, handles concurrent uploads, and lets soft-deleted PDFs be re-uploaded', async () => {
+      const bytes = pdf({ pages: 2 });
+      const first = await post([bytes]).expect(201);
+      const docId = created(first).id;
+      const filesBefore = files();
+
+      const dup = await post([bytes]).expect(200);
+      expect(dup.body).toEqual({ id: docId, alreadyUploaded: true });
+      expect(files()).toEqual(filesBefore);
+
+      // Concurrent identical uploads create only one document.
+      const concurrentBytes = pdf({ pages: 3 });
+      const concurrent = await Promise.all([
+        post([concurrentBytes]),
+        post([concurrentBytes]),
+      ]);
+      expect(concurrent.map((r) => r.status).sort()).toEqual([200, 201]);
+      expect(created(concurrent[0]).id).toBe(created(concurrent[1]).id);
+
+      // Soft-deleting lets the same PDF be uploaded again, and blocks serving the deleted one.
+      const [img] = await prisma.documentImage.findMany({
+        where: { documentId: docId },
+      });
+      await http()
+        .delete(`/api/documents/${docId}`)
+        .set('Cookie', `session=${session}`)
+        .expect(204);
+      await getImage(img.id).expect(404);
+
+      const reupload = await post([bytes]).expect(201);
+      expect(created(reupload).id).not.toBe(docId);
+      expect(created(reupload).alreadyUploaded).toBe(false);
+    });
+
+    it('serves no PDF without a session', async () => {
+      const res = await post([pdf()]).expect(201);
+      const [img] = await prisma.documentImage.findMany({
+        where: { documentId: created(res).id },
+      });
+      await http().get(`/api/images/${img.id}`).expect(401);
+    });
+
+    it.each<[string, Buffer, string]>([
+      ['an encrypted PDF', encryptedPdf(), 'pdf_encrypted'],
+      ['a corrupt PDF', corruptPdf(), 'pdf_invalid'],
+      ['a 0-page PDF', pdf({ pages: 0 }), 'pdf_invalid'],
+      ['an 11-page PDF', pdf({ pages: 11 }), 'pdf_too_many_pages'],
+    ])('refuses %s with 400 (%s)', async (_, bytes, code) => {
+      const user = await freshUser();
+      await expectNothingWritten(user.id, [bytes], async () => {
+        const res = await post([bytes], user.session).expect(400);
+        expect(res.body).toEqual({
+          errors: [{ field: 'photos.0', code }],
+        });
+      });
+    });
+
+    it.each<[string, Buffer[]]>([
+      ['photo then PDF', [jpeg(), pdf()]],
+      ['PDF then photo', [pdf(), jpeg()]],
+      ['two PDFs', [pdf(), pdf()]],
+    ])('refuses %s with 400 (upload_mixed_types)', async (_, filesToSend) => {
+      const user = await freshUser();
+      await expectNothingWritten(user.id, filesToSend, async () => {
+        const res = await post(filesToSend, user.session).expect(400);
+        expect(res.body).toEqual({
+          errors: [{ field: 'photos.1', code: 'upload_mixed_types' }],
+        });
+      });
+    });
+
+    it('accepts a PDF of exactly 20 MiB', async () => {
+      await post([pdf({ size: MAX_PDF_BYTES })]).expect(201);
+    });
+
+    it('refuses a PDF one byte over 20 MiB with 413', async () => {
+      const user = await freshUser();
+      const oversized = pdf({ size: MAX_PDF_BYTES + 1 });
+      await expectNothingWritten(user.id, [oversized], async () => {
+        await post([oversized], user.session).expect(413);
+      });
     });
   });
 });

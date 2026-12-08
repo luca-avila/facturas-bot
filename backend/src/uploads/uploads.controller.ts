@@ -13,7 +13,7 @@ import type { Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { SessionUser } from '../auth/session.js';
 import { invalidRequest } from '../common/field-errors.js';
-import { MAX_PAGES, MAX_PHOTO_BYTES } from './photo.js';
+import { MAX_PAGES, MAX_PDF_BYTES } from './photo.js';
 import { UploadRequestGuard } from './upload-request.guard.js';
 import {
   type UploadedPhoto,
@@ -51,7 +51,7 @@ export class UploadsController {
   @UseInterceptors(
     FilesInterceptor('photos', MAX_PAGES, {
       limits: {
-        fileSize: MAX_PHOTO_BYTES,
+        fileSize: MAX_PDF_BYTES,
         files: MAX_PAGES,
         fields: 0,
         parts: MAX_PAGES,

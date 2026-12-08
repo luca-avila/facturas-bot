@@ -7,7 +7,7 @@ import {
   signIn,
   type CreatedTestUser,
 } from '../../test/app.js';
-import { jpeg, png } from '../../test/photos.js';
+import { jpeg, pdf, png } from '../../test/photos.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { UploadList, UploadRow } from './uploads.types.js';
 
@@ -167,6 +167,22 @@ describe('Subidas', () => {
     await at('2026-12-30T15:00:00.000Z');
     const rows = await list(ana, 'mine');
     expect(rows).toMatchObject([{ id: a, daysAgo: 48 }]);
+  });
+
+  it('reports a PDF upload’s page_count in Subidas', async () => {
+    await at('2026-11-18T13:00:00.000Z');
+    const res = await http()
+      .post('/api/uploads')
+      .set('Cookie', `session=${sessions.get(ana.id)}`)
+      .set('X-Requested-With', 'XMLHttpRequest')
+      .attach('photos', pdf({ pages: 3 }), {
+        filename: 'factura.pdf',
+        contentType: 'application/pdf',
+      })
+      .expect(201);
+    const { id } = res.body as { id: string };
+    const rows = await list(ana, 'mine');
+    expect(rows.find((row) => row.id === id)).toMatchObject({ pageCount: 3 });
   });
 
   describe('never lists', () => {

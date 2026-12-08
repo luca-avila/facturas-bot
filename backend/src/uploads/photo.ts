@@ -95,13 +95,17 @@ export function inspectPhoto(bytes: Buffer): Photo | null {
   };
 }
 
+export function isPdfMagic(bytes: Buffer): boolean {
+  return bytes.length >= 5 && bytes.subarray(0, 5).toString('ascii') === '%PDF-';
+}
+
 /**
  * Inspects a PDF buffer from its magic bytes (`%PDF-` at offset 0) and structure
  * via `pdf-lib`. Rejects encrypted, corrupt/0-page, or > MAX_PAGES PDFs without
  * altering the bytes (E5).
  */
 export async function inspectPdf(bytes: Buffer): Promise<PdfInspection> {
-  if (bytes.length < 5 || bytes.subarray(0, 5).toString('ascii') !== '%PDF-') {
+  if (!isPdfMagic(bytes)) {
     return { ok: false, reason: 'not_pdf' };
   }
   let pageCount: number;
