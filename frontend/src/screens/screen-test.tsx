@@ -69,8 +69,11 @@ export function renderAt(element: ReactElement, route: string, path: string) {
 const NO_FIGURES: SupplierFigures = { notDue: '0.00', overdue: '0.00', credit: '0.00', balance: '0.00' }
 const NO_ERRORS: ErrorSummary = { count: 0, amount: '0.00', supplierName: null }
 
-export function supplierRow(supplier: Pick<SupplierListRow, 'id' | 'name' | 'paymentTermDays'>): SupplierListRow {
-  return { legalName: null, ...NO_FIGURES, ...supplier }
+export function supplierRow(
+  supplier: Pick<SupplierListRow, 'id' | 'name' | 'paymentTermDays'> &
+    Partial<Pick<SupplierListRow, 'concept' | 'legalName'>>,
+): SupplierListRow {
+  return { legalName: null, concept: null, ...NO_FIGURES, ...supplier }
 }
 
 export function supplierList(suppliers: SupplierListRow[]): SupplierList {

@@ -116,6 +116,7 @@ function SupplierForm() {
       legalName: values.legalName,
       cuit: values.informal ? null : values.cuit,
       paymentTermDays: term,
+      conceptId: null,
       notes: values.notes,
     }
     setSaving(true)

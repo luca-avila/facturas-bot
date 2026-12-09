@@ -72,10 +72,13 @@ export const SUPPLIER_SORT_LABELS: Record<SupplierSort, string> = {
   overdue: 'Vencido primero',
   name: 'A–Z',
   total: 'Mayor total',
+  concept: 'Concepto',
 }
 
 export const FIELD_ERROR_MESSAGES: Record<FieldErrorCode, string> = {
   name_required: 'Ingresá el nombre.',
+  concept_taken: 'Ya existe un concepto con ese nombre.',
+  concept_not_found: 'Ese concepto no existe o fue eliminado.',
   cuit_required: 'Ingresá el CUIT o marcá que es un proveedor informal.',
   cuit_invalid: 'El CUIT no es válido.',
   cuit_taken: 'Ya hay un proveedor con ese CUIT.',

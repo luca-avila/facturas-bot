@@ -11,6 +11,7 @@ function supplierAccount(): SupplierAccount {
     legalName: null,
     cuit: '30000000015',
     paymentTermDays: 30,
+    concept: null,
     notes: null,
     notDue: '10000.00',
     overdue: '5000.00',
