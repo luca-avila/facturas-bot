@@ -193,7 +193,7 @@ describe('ExtractionWriter: writing the result', () => {
       invoiceOutput({
         supplierCuit: KNOWN_CUIT,
         type: 'delivery_note',
-        letter: 'X',
+        letter: null,
       }),
     );
     expect(await codes(id)).toEqual(['supplier_term_missing']);
@@ -418,7 +418,7 @@ describe('ExtractionWriter: writing the result', () => {
         invoiceOutput({
           supplierCuit: KNOWN_CUIT,
           type: 'delivery_note',
-          letter: 'X',
+          letter: null,
           number: null,
           subtotal: null,
           taxes: [],
@@ -505,7 +505,7 @@ describe('ExtractionWriter: writing the result', () => {
       invoiceOutput({
         supplierCuit: KNOWN_CUIT,
         type: 'delivery_note',
-        letter: 'X',
+        letter: null,
         number: null,
         subtotal: null,
         taxes: [],
@@ -611,5 +611,32 @@ describe('ExtractionWriter: writing the result', () => {
       );
       expect(await codes(afterOpening)).toEqual([]);
     });
+  });
+
+  describe('debit notes and tickets', () => {
+    it.each([
+      ['debit_note', 'E', 'E'],
+      ['ticket', 'A', null],
+    ] as const)(
+      'stores %s with due_date from supplier term and expected letter',
+      async (type, rawLetter, expectedLetter) => {
+        await known(30);
+        const id = await extract(
+          invoiceOutput({
+            supplierCuit: KNOWN_CUIT,
+            type,
+            letter: rawLetter,
+            number: '0003-00099001',
+          }),
+        );
+        expect(await h.document(id)).toMatchObject({
+          review_status: 'unreviewed',
+          type,
+          letter: expectedLetter,
+          due_date_source: 'supplier_term',
+          issues: [],
+        });
+      },
+    );
   });
 });

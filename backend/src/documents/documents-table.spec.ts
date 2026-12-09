@@ -80,6 +80,33 @@ describe('documents table', () => {
       await expect(insert(row)).rejects.toThrow(/documents_counted_complete/);
     });
 
+    it.each(['debit_note', 'ticket'] as const)(
+      'accepts a reviewed %s with a due date and refuses one without',
+      async (type) => {
+        const supplierId = await newSupplier();
+        await expect(
+          insert(
+            reviewedInvoice(supplierId, {
+              type,
+              letter: type === 'debit_note' ? 'A' : null,
+            }),
+          ),
+        ).resolves.toEqual(expect.any(String));
+        await expect(
+          insert(
+            reviewedInvoice(supplierId, {
+              type,
+              letter: type === 'debit_note' ? 'A' : null,
+              number: '0001-00009999',
+              number_normalized: '000100009999',
+              due_date: null,
+              due_date_source: null,
+            }),
+          ),
+        ).rejects.toThrow(/documents_counted_complete/);
+      },
+    );
+
     it('refuses an unreviewed document without a total', async () => {
       const row = reviewedInvoice(await newSupplier(), {
         review_status: 'unreviewed',

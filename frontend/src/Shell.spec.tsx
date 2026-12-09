@@ -16,7 +16,7 @@ describe('Shell error badge sync', () => {
               errorRow({
                 id: 'doc-dup',
                 type: 'delivery_note',
-                letter: 'X',
+                letter: null,
                 number: null,
                 supplier: { id: 'sup-1', name: 'Panadería Sol' },
                 issues: ['duplicate_suspected'],

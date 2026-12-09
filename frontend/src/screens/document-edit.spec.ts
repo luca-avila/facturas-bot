@@ -60,8 +60,52 @@ describe('document-edit helpers', () => {
     expect(isAppliedLocked(makeDoc({ appliedAmount: '0.00' }))).toBe(false)
     expect(isAppliedLocked(makeDoc({ appliedAmount: '500.00' }))).toBe(true)
 
-    expect(allowedTypesForSource('upload')).toEqual(['invoice', 'delivery_note', 'credit_note'])
-    expect(allowedTypesForSource('manual')).toEqual(['invoice', 'delivery_note', 'credit_note', 'opening_balance'])
+    expect(allowedTypesForSource('upload')).toEqual(['invoice', 'delivery_note', 'credit_note', 'debit_note', 'ticket'])
+    expect(allowedTypesForSource('manual')).toEqual([
+      'invoice',
+      'delivery_note',
+      'credit_note',
+      'debit_note',
+      'ticket',
+      'opening_balance',
+    ])
+  })
+
+  it('normalizes legacy delivery_note letter X to empty without marking dirty and sends letter null on save', () => {
+    const legacy = makeDoc({ type: 'delivery_note', letter: 'X', subtotal: null, cae: null })
+    const values = initialEditValues(legacy)
+    expect(values.letter).toBe('')
+    expect(isEditDirty(legacy, values)).toBe(false)
+
+    expect(buildUpdatePayload(values)).toEqual({
+      ok: true,
+      input: {
+        supplierId: 's1',
+        type: 'delivery_note',
+        letter: null,
+        number: '0001-00001234',
+        issueDate: '2026-10-01',
+        dueDate: null,
+        dueDateSource: 'supplier_term',
+        subtotal: null,
+        total: '1210.00',
+        notes: null,
+      },
+    })
+  })
+
+  it('builds UpdateDocumentInput for debit_note with letter E and ticket with letter null', () => {
+    const dn = { ...initialEditValues(makeDoc()), type: 'debit_note' as const, letter: 'E' }
+    expect(buildUpdatePayload(dn)).toMatchObject({
+      ok: true,
+      input: { type: 'debit_note', letter: 'E', dueDateSource: 'supplier_term' },
+    })
+
+    const ticket = { ...initialEditValues(makeDoc()), type: 'ticket' as const, letter: 'A' }
+    expect(buildUpdatePayload(ticket)).toMatchObject({
+      ok: true,
+      input: { type: 'ticket', letter: null, dueDateSource: 'supplier_term' },
+    })
   })
 
   it('builds UpdateDocumentInput for invoice with supplier_term (clearing dueDate) and manual', () => {

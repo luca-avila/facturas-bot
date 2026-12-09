@@ -823,7 +823,7 @@ describe('suppliers', () => {
       const supplierId = await create({ paymentTermDays: null });
       const firstId = await doc({
         type: 'delivery_note',
-        letter: 'X',
+        letter: null,
         number: null,
         numberNormalized: null,
         supplierId,
@@ -834,7 +834,7 @@ describe('suppliers', () => {
       });
       const secondId = await doc({
         type: 'delivery_note',
-        letter: 'X',
+        letter: null,
         number: null,
         numberNormalized: null,
         supplierId,
@@ -895,7 +895,7 @@ describe('suppliers', () => {
       });
       const stuckId = await doc({
         type: 'delivery_note',
-        letter: 'X',
+        letter: null,
         number: null,
         numberNormalized: null,
         supplierId,
@@ -918,6 +918,64 @@ describe('suppliers', () => {
           }),
         ],
       });
+    });
+
+    it('unblocks debit_note and ticket documents waiting on supplier_term_missing', async () => {
+      const supplierId = await create({ paymentTermDays: null });
+      const debitNoteId = await doc({
+        type: 'debit_note',
+        letter: 'A',
+        number: '0002-00000010',
+        numberNormalized: '000200000010',
+        supplierId,
+        issueDate: new Date('2026-10-01'),
+        total: '1200.00',
+        issues: [{ code: 'supplier_term_missing' }],
+      });
+      const ticketId = await doc({
+        type: 'ticket',
+        letter: null,
+        number: '0002-00000011',
+        numberNormalized: '000200000011',
+        supplierId,
+        issueDate: new Date('2026-10-02'),
+        total: '800.00',
+        issues: [{ code: 'supplier_term_missing' }],
+      });
+
+      const previewRes = await preview(supplierId, {
+        paymentTermDays: 10,
+      }).expect(200);
+      expect(previewRes.body).toEqual({
+        paymentTermDays: 10,
+        unblockedCount: 2,
+        documents: [
+          expect.objectContaining({
+            id: debitNoteId,
+            type: 'debit_note',
+            dueDate: '2026-10-11',
+            willUnblock: true,
+          }),
+          expect.objectContaining({
+            id: ticketId,
+            type: 'ticket',
+            dueDate: '2026-10-12',
+            willUnblock: true,
+          }),
+        ],
+      });
+
+      await setTerm(supplierId, { paymentTermDays: 10 }).expect(200);
+      expect(
+        await prisma.document.findMany({
+          where: { id: { in: [debitNoteId, ticketId] } },
+          orderBy: { issueDate: 'asc' },
+          select: { reviewStatus: true, dueDateSource: true },
+        }),
+      ).toEqual([
+        { reviewStatus: 'unreviewed', dueDateSource: 'supplier_term' },
+        { reviewStatus: 'unreviewed', dueDateSource: 'supplier_term' },
+      ]);
     });
   });
 });

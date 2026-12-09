@@ -20,6 +20,8 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   invoice: 'Factura',
   delivery_note: 'Remito',
   credit_note: 'Nota de crédito',
+  debit_note: 'Nota de débito',
+  ticket: 'Ticket',
   opening_balance: 'Saldo inicial',
 }
 
@@ -116,7 +118,7 @@ export const FIELD_ERROR_MESSAGES: Record<FieldErrorCode, string> = {
 /** Why a document is in Error, in plain Spanish. */
 export const ISSUE_MESSAGES: Record<IssueCode, string> = {
   extraction_failed: 'No pudimos leer el documento.',
-  unsupported_document: 'Esto no parece una factura, un remito ni una nota de crédito.',
+  unsupported_document: 'Esto no parece una factura, un remito, una nota de crédito, una nota de débito ni un ticket.',
   supplier_unresolved:
     'No pudimos identificar al proveedor: falta el CUIT, no es válido, es el del restaurante o no se lee el nombre.',
   missing_total: 'Falta el total.',

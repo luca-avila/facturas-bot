@@ -70,7 +70,7 @@ describe('checkExtraction', () => {
     expect(check(invoice({ issueDate: '2026-01-01' }))).toEqual([]);
   });
 
-  it.each(['invoice', 'delivery_note'] as const)(
+  it.each(['invoice', 'delivery_note', 'debit_note', 'ticket'] as const)(
     'flags a %s from a supplier with no term',
     (type) => {
       expect(check(invoice({ type }), noTerm)).toEqual([
@@ -79,7 +79,7 @@ describe('checkExtraction', () => {
     },
   );
 
-  it.each(['invoice', 'delivery_note'] as const)(
+  it.each(['invoice', 'delivery_note', 'debit_note', 'ticket'] as const)(
     "doesn't flag a %s from a supplier with a term of 0 days",
     (type) => {
       expect(

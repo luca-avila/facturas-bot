@@ -215,7 +215,7 @@ describe('GET /api/error-documents', () => {
         reviewStatus: 'reviewed',
         type: 'delivery_note',
         supplierId: supplier.id,
-        letter: 'X',
+        letter: null,
         number: null,
         numberNormalized: null,
         issueDate: new Date('2026-11-05T00:00:00Z'),
@@ -230,7 +230,7 @@ describe('GET /api/error-documents', () => {
     const dupId = await upload('2026-11-10T15:00:00Z', {
       type: 'delivery_note',
       supplierId: supplier.id,
-      letter: 'X',
+      letter: null,
       number: null,
       numberNormalized: null,
       issueDate: new Date('2026-11-05T00:00:00Z'),

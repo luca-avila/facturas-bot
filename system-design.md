@@ -101,13 +101,13 @@ suppliers
   notes              text
 
 documents
-  type               enum                  invoice | delivery_note | credit_note | opening_balance
+  type               enum                  invoice | delivery_note | credit_note | debit_note | ticket | opening_balance
                                            null until extracted
   source             enum, not null        upload | manual
   review_status      enum, not null        processing | error | unreviewed | reviewed
   issues             jsonb, not null       open and accepted validation issues
   supplier_id        fk suppliers
-  letter             text                  A, B, C, M, X
+  letter             text                  A, B, C, M, E on invoices, credit notes and debit notes; null otherwise
   number             text                  as printed
   number_normalized  text                  digits only
   issue_date         date
@@ -201,11 +201,11 @@ users                                         created by a script, no sign-up
 
 Checked in the database where possible. Some `CHECK` constraints and partial unique indexes may need hand-written SQL in the Prisma migration.
 
-1. A document in `unreviewed` or `reviewed` has `type`, `supplier_id`, `issue_date` and `total`. Invoices and delivery notes also have `due_date`.
+1. A document in `unreviewed` or `reviewed` has `type`, `supplier_id`, `issue_date` and `total`. Invoices, delivery notes, debit notes and tickets also have `due_date`.
 2. Applications to a document never exceed its `total`.
 3. Applications from a payment or credit note never exceed its amount. Rules 2 and 3 run in a transaction that locks the rows involved.
 4. An application's document and its source belong to the same supplier.
-5. Only `invoice`, `delivery_note` and `opening_balance` receive applications. Only payments and `credit_note` documents provide them.
+5. Only `invoice`, `delivery_note`, `debit_note`, `ticket` and `opening_balance` receive applications. Only payments and `credit_note` documents provide them.
 6. While a document has applications, received or given, it can't be deleted, can't change supplier or type, can't leave `unreviewed` or `reviewed`, and its `total` can't drop below what was applied. A payment with applications can't be deleted or change supplier, and its `amount` can't drop below what it gave. A database trigger enforces both.
 7. A non-deleted document in `unreviewed` or `reviewed` is unique by supplier, type, letter and `number_normalized`, when it has a number.
 8. `reviewed_at` and `reviewed_by` are set if and only if the document is `reviewed`.
@@ -249,12 +249,12 @@ The supplier's term is the source of truth, as confirmed by the restaurant:
 due_date = issue_date + suppliers.payment_term_days
 ```
 
-- It applies to invoices and delivery notes. Credit notes never get a due date. An opening balance never uses the term, because it adds up many documents: its due date is typed, or left empty.
+- It applies to invoices, delivery notes, debit notes and tickets. Credit notes never get a due date. An opening balance never uses the term, because it adds up many documents: its due date is typed, or left empty.
 - It's resolved once and stored, so changing a term doesn't touch existing documents.
 - Correcting the issue date of a document whose `due_date_source` is `supplier_term` recomputes its due date with the term it was created with, its due date minus its old issue date, so a term changed since then still doesn't touch it. A `manual` due date doesn't move.
 - A supplier without a term sends the document to `error` with `supplier_term_missing`, so a new supplier's first document always stops there. A person sets the term once, which re-checks that supplier's documents in `error`, including the one being looked at. The ones that pass become `unreviewed`, not `reviewed`: setting a term doesn't confirm each document's data.
 - The tray suggests a term from what's printed on the document, read from `raw_output`, but a person always confirms it.
-- A person can override the date of a single document (`manual`). On an invoice or delivery note it can't be earlier than the issue date (`due_date_before_issue`), which catches a mistyped year. An opening balance is exempt, because its overdue part is often typed with the cutover date as its issue date.
+- A person can override the date of a single document (`manual`). On an invoice, delivery note, debit note or ticket it can't be earlier than the issue date (`due_date_before_issue`), which catches a mistyped year. An opening balance is exempt, because its overdue part is often typed with the cutover date as its issue date.
 
 Printed dates aren't used, and the samples show why. The term landed within a day of the date the restaurant actually uses in all five, and the printed date didn't:
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { listUploads, type ApiResult, type UploadList, type UploadRow, type UploadScope } from '../accounts-api'
-import { documentTitle, formatMoney, formatPageCount } from '../format'
+import { documentTitle, formatCredit, formatMoney, formatPageCount } from '../format'
 import { invalidateErrorCount } from '../error-count'
 import { IconInbox, IconPlus } from '../Icons'
 import { REVIEW_STATUS_LABELS, UPLOAD_SCOPE_LABELS } from '../labels'
@@ -24,7 +24,9 @@ function rowTitle(row: UploadRow): string {
 
 function rowDetail(row: UploadRow): string {
   if (row.reviewStatus === 'processing') return `${formatPageCount(row.pageCount)} · ${row.uploadedTime}`
-  const parts = [row.supplierName, row.total === null ? null : formatMoney(row.total), row.uploadedTime]
+  const amount =
+    row.total === null ? null : row.type === 'credit_note' ? formatCredit(row.total) : formatMoney(row.total)
+  const parts = [row.supplierName, amount, row.uploadedTime]
   return parts.filter((part) => part !== null).join(' · ')
 }
 

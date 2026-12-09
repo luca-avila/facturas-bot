@@ -70,7 +70,7 @@ const UPDATE_KEYS = [
   'notes',
 ] as const;
 
-const LETTERS: readonly string[] = ['A', 'B', 'C', 'M', 'X'];
+const FISCAL_LETTERS: readonly string[] = ['A', 'B', 'C', 'M', 'E'];
 
 function isDocumentType(value: unknown): value is DocumentType {
   return Object.values<unknown>(DocumentType).includes(value);
@@ -80,14 +80,31 @@ function isDueDateSource(value: unknown): value is DueDateSource {
   return value === 'supplier_term' || value === 'manual';
 }
 
+function allowsLetter(type: DocumentType): boolean {
+  return type === 'invoice' || type === 'credit_note' || type === 'debit_note';
+}
+
+function isValidLetterForType(
+  type: DocumentType,
+  letter: string | null,
+): boolean {
+  if (letter === null) return true;
+  return allowsLetter(type) && FISCAL_LETTERS.includes(letter);
+}
+
 /**
- * An invoice or delivery note can't fall due before it was issued, so a typed
- * date like that is a typo, such as 2025 for 2026, that would make it overdue
- * at once. An opening balance can: its overdue part is often typed with the
+ * A term-using document can't fall due before it was issued, so a typed date
+ * like that is a typo, such as 2025 for 2026, that would make it overdue at
+ * once. An opening balance can: its overdue part is often typed with the
  * cutover date as its issue date and a past due date.
  */
 function dueBeforeIssueMatters(type: DocumentType): boolean {
-  return type === 'invoice' || type === 'delivery_note';
+  return (
+    type === 'invoice' ||
+    type === 'delivery_note' ||
+    type === 'debit_note' ||
+    type === 'ticket'
+  );
 }
 
 function readTotal(total: string): Money | null {
@@ -131,10 +148,8 @@ export function parseDocumentInput(body: unknown): ManualDocumentFields {
     typeof supplierId !== 'string' ||
     !isUuid(supplierId) ||
     !isDocumentType(type) ||
-    !(
-      letter === null ||
-      (typeof letter === 'string' && LETTERS.includes(letter))
-    ) ||
+    !(letter === null || typeof letter === 'string') ||
+    !isValidLetterForType(type, letter) ||
     !isStringOrNull(raw.number) ||
     typeof issueDate !== 'string' ||
     !isStringOrNull(dueDate) ||
@@ -209,10 +224,8 @@ export function parseUpdateDocumentInput(body: unknown): UpdateDocumentFields {
   if (
     !isStringOrNull(rawSupplierId) ||
     !isDocumentType(type) ||
-    !(
-      letter === null ||
-      (typeof letter === 'string' && LETTERS.includes(letter))
-    ) ||
+    !(letter === null || typeof letter === 'string') ||
+    !isValidLetterForType(type, letter) ||
     !isStringOrNull(raw.number) ||
     typeof issueDate !== 'string' ||
     !isStringOrNull(dueDate) ||

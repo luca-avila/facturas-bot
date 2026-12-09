@@ -7,7 +7,9 @@ import {
 describe('resolveDueDate', () => {
   const issueDate = '2026-10-09';
 
-  describe.each(['invoice', 'delivery_note'] as const)('%s', (type) => {
+  describe.each(['invoice', 'delivery_note', 'debit_note', 'ticket'] as const)(
+    '%s',
+    (type) => {
     it('uses the typed date, as manual, whatever the term', () => {
       for (const paymentTermDays of [30, null]) {
         expect(
@@ -120,8 +122,18 @@ describe('resolveDueDate for an edit', () => {
   const current = { dueDate: '2026-11-23', source: 'supplier_term' };
 
   it("keeps the stored term, not the supplier's current one, when the supplier stays", () => {
-    for (const type of ['invoice', 'delivery_note'] as const) {
-      for (const storedType of ['invoice', 'delivery_note'] as const) {
+    for (const type of [
+      'invoice',
+      'delivery_note',
+      'debit_note',
+      'ticket',
+    ] as const) {
+      for (const storedType of [
+        'invoice',
+        'delivery_note',
+        'debit_note',
+        'ticket',
+      ] as const) {
         expect(
           resolveDueDate({
             type,

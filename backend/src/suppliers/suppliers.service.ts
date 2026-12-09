@@ -28,7 +28,7 @@ const NUMBER_INDEX = 'documents_number_unique';
 
 export interface TermPreviewDocument {
   id: string;
-  type: 'invoice' | 'delivery_note';
+  type: 'invoice' | 'delivery_note' | 'debit_note' | 'ticket';
   letter: string | null;
   number: string | null;
   issueDate: string | null;
@@ -45,7 +45,7 @@ export interface TermPreview {
 
 interface TermCandidateRow {
   id: string;
-  type: 'invoice' | 'delivery_note';
+  type: 'invoice' | 'delivery_note' | 'debit_note' | 'ticket';
   letter: string | null;
   number: string | null;
   number_normalized: string | null;
@@ -257,7 +257,7 @@ export class SuppliersService {
       WHERE d.supplier_id = ${supplierId}::uuid
         AND d.deleted_at IS NULL
         AND d.review_status = 'error'
-        AND d.type IN ('invoice', 'delivery_note')
+        AND d.type IN ('invoice', 'delivery_note', 'debit_note', 'ticket')
         AND d.issues @> '[{"code":"supplier_term_missing"}]'::jsonb
       ORDER BY d.created_at ASC, d.id ASC`;
 

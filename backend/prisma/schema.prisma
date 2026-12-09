@@ -41,6 +41,8 @@ enum DocumentType {
   invoice
   delivery_note
   credit_note
+  debit_note
+  ticket
   opening_balance
 
   @@map("document_type")

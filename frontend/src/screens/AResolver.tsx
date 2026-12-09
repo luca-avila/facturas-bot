@@ -17,11 +17,12 @@ import {
   type SupplierList,
   type TermPreview,
 } from '../accounts-api'
-import { documentTitle, formatDate, formatMoney } from '../format'
+import { documentTitle, formatCredit, formatDate, formatMoney } from '../format'
 import { publishErrorCount } from '../error-count'
 import { IconCheckCircle } from '../Icons'
 import { ACCEPT_ISSUE_LABELS, ISSUE_MESSAGES } from '../labels'
 import { buildUpdatePayload, initialEditValues } from './document-edit'
+import { typeUsesSupplierTerm } from './document-kinds'
 import { failedSave } from './form-errors'
 import { groupResolverDocuments } from './resolver-groups'
 import TermSheet from './TermSheet'
@@ -204,7 +205,7 @@ function AResolver() {
     const supplier = suppliers?.ok ? suppliers.value.suppliers.find((s) => s.id === picker.supplierId) : undefined
     const values = initialEditValues(docRes.value)
     values.supplierId = picker.supplierId
-    if (values.type === 'invoice' || values.type === 'delivery_note') {
+    if (typeUsesSupplierTerm(values.type)) {
       values.dueDateSource =
         supplier?.paymentTermDays !== null && supplier?.paymentTermDays !== undefined
           ? 'supplier_term'
@@ -329,7 +330,11 @@ function AResolver() {
                                 : documentTitle({ type: doc.type, letter: doc.letter, number: doc.number })}
                             </span>
                             <span className="row-amount">
-                              {doc.total === null ? 'sin total' : formatMoney(doc.total)}
+                              {doc.total === null
+                                ? 'sin total'
+                                : doc.type === 'credit_note'
+                                  ? formatCredit(doc.total)
+                                  : formatMoney(doc.total)}
                             </span>
                           </span>
                           <span className="row-detail">
@@ -379,7 +384,13 @@ function AResolver() {
                     <Link className="row" to={`/documentos/${row.id}`} state={{ from: 'a-resolver' }}>
                       <span className="row-main">
                         <span className="row-title">{supplierLine(row)}</span>
-                        <span className="row-amount">{row.total === null ? 'sin total' : formatMoney(row.total)}</span>
+                        <span className="row-amount">
+                          {row.total === null
+                            ? 'sin total'
+                            : row.type === 'credit_note'
+                              ? formatCredit(row.total)
+                              : formatMoney(row.total)}
+                        </span>
                       </span>
                       <span className="row-detail">{detailLine(row)}</span>
                       {row.issues.map((code) => (

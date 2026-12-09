@@ -270,16 +270,25 @@ function compareWithLabel(out: ExtractionOutput, label: Label): Check[] {
   return checks;
 }
 
-/** The other samples, judged by checks. `factura-a` is an invoice A, `remito-x` a delivery note X. */
+/** The other samples, judged by checks. `factura-a` is an invoice A, `remito-*` a delivery note with no letter. */
 function judgeByChecks(out: ExtractionOutput, sample: string): Check[] {
-  const match = /^(factura|remito)-([a-z])-/.exec(sample);
+  const match = /^(factura|remito|nc|nd|ticket)(?:-([a-z]))?-/.exec(sample);
   const expectedType =
     match?.[1] === 'factura'
       ? 'invoice'
       : match?.[1] === 'remito'
         ? 'delivery_note'
-        : null;
-  const expectedLetter = match?.[2].toUpperCase() ?? null;
+        : match?.[1] === 'nc'
+          ? 'credit_note'
+          : match?.[1] === 'nd'
+            ? 'debit_note'
+            : match?.[1] === 'ticket'
+              ? 'ticket'
+              : null;
+  const expectedLetter =
+    expectedType === 'delivery_note' || expectedType === 'ticket'
+      ? null
+      : (match?.[2]?.toUpperCase() ?? null);
   const supplierCuit = digits(out.supplierCuit);
   const recipientCuit = digits(out.recipientCuit);
   const checks: Check[] = [

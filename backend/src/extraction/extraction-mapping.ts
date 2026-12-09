@@ -34,8 +34,13 @@ export type MappedExtraction =
   | { kind: 'unsupported' }
   | {
       kind: 'document';
-      type: 'invoice' | 'delivery_note' | 'credit_note';
-      letter: 'A' | 'B' | 'C' | 'M' | 'X' | null;
+      type:
+        | 'invoice'
+        | 'delivery_note'
+        | 'credit_note'
+        | 'debit_note'
+        | 'ticket';
+      letter: 'A' | 'B' | 'C' | 'M' | 'E' | null;
       /** Trimmed, as printed. */
       number: string | null;
       /** normalizeNumber(number). */
@@ -136,10 +141,15 @@ export function mapExtraction(output: ExtractionOutput): MappedExtraction {
     ];
   });
 
+  const letter =
+    output.type === 'delivery_note' || output.type === 'ticket'
+      ? null
+      : output.letter;
+
   return {
     kind: 'document',
     type: output.type,
-    letter: output.letter,
+    letter,
     number: numberNormalized === null ? null : number,
     numberNormalized,
     issueDate: issueDate !== null && isIsoDate(issueDate) ? issueDate : null,

@@ -149,7 +149,7 @@ describe('Documento', () => {
                 suspectedDuplicate: {
                   id: 'doc-existing',
                   type: 'delivery_note',
-                  letter: 'X',
+                  letter: null,
                   number: null,
                   issueDate: '2026-11-02',
                   total: '1250.00',
@@ -276,7 +276,7 @@ describe('Documento', () => {
             suspectedDuplicate: {
               id: 'doc-existing',
               type: 'delivery_note',
-              letter: 'X',
+              letter: null,
               number: null,
               issueDate: '2026-11-02',
               total: '1210.00',
@@ -319,7 +319,7 @@ describe('Documento', () => {
             suspectedDuplicate: {
               id: 'doc-existing',
               type: 'delivery_note',
-              letter: 'X',
+              letter: null,
               number: null,
               issueDate: '2026-11-02',
               total: '1210.00',
@@ -332,7 +332,7 @@ describe('Documento', () => {
             id: 'doc-existing',
             reviewStatus: 'reviewed',
             type: 'delivery_note',
-            letter: 'X',
+            letter: null,
             number: null,
             supplier: { id: 'sup-1', name: 'Panadería Sol', paymentTermDays: 30 },
             issues: [],
@@ -485,5 +485,52 @@ describe('Documento', () => {
     expect(signals[0].aborted).toBe(true)
     expect(signals[1].aborted).toBe(false)
     expect(screen.queryByText('No pudimos mostrar la página 1.')).toBeNull()
+  })
+
+  it('uses unified Tipo dropdown, hides CAE and empty Subtotal on legacy delivery_note X, and saves letter null on update', async () => {
+    const sent: UpdateDocumentInput[] = []
+    let saved = false
+    stubApi({
+      'GET /api/documents/doc-remito': () =>
+        ok(
+          documentDetail({
+            id: 'doc-remito',
+            source: 'upload',
+            reviewStatus: saved ? 'reviewed' : 'unreviewed',
+            type: saved ? 'debit_note' : 'delivery_note',
+            letter: saved ? 'E' : 'X',
+            number: null,
+            subtotal: null,
+            cae: null,
+            supplier: { id: 'sup-1', name: 'Panadería Sol', paymentTermDays: 30 },
+            dueDate: '2026-12-02',
+            dueDateSource: 'supplier_term',
+          }),
+        ),
+      'GET /api/suppliers': () =>
+        ok(supplierList([supplierRow({ id: 'sup-1', name: 'Panadería Sol', paymentTermDays: 30 })])),
+      'PUT /api/documents/doc-remito': (body) => {
+        sent.push(body as UpdateDocumentInput)
+        saved = true
+        return ok()
+      },
+    })
+
+    renderAt(<Documento />, '/documentos/:id', '/documentos/doc-remito')
+    await screen.findByRole('option', { name: 'Panadería Sol' })
+
+    expect(screen.queryByLabelText('Letra')).toBeNull()
+    expect((screen.getByLabelText('Tipo') as HTMLSelectElement).value).toBe('delivery_note')
+    expect(screen.queryByText('CAE')).toBeNull()
+    expect(screen.queryByLabelText('Subtotal')).toBeNull()
+
+    // Switching to Nota de débito E shows Subtotal and saves type+letter together
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'debit_note:E' } })
+    expect(screen.getByLabelText('Subtotal')).toBeDefined()
+    expect(screen.getByText('CAE')).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByText('Guardado en Revisado.')).toBeDefined()
+    expect(sent[0]).toMatchObject({ type: 'debit_note', letter: 'E' })
   })
 })

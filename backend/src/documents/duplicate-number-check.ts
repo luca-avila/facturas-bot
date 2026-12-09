@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client.js';
+import { type DocumentType, Prisma } from '../generated/prisma/client.js';
 
 /** Another document with the same counted identity, excluding `documentId` if provided. */
 export interface DuplicateNumberQuery {
   documentId: string | null;
   supplierId: string;
-  type: 'invoice' | 'delivery_note' | 'credit_note';
+  type: Exclude<DocumentType, 'opening_balance'>;
   letter: string | null;
   numberNormalized: string;
 }

@@ -10,16 +10,19 @@ import {
 } from '../accounts-api'
 import { parseAmountInput } from '../format'
 import { IconArrowLeft } from '../Icons'
-import { DOCUMENT_TYPE_LABELS, ISSUE_MESSAGES } from '../labels'
+import { ISSUE_MESSAGES } from '../labels'
 import DateInput from './DateInput'
+import {
+  documentKindKey,
+  documentKindOptions,
+  normalizeLetterForType,
+  parseDocumentKindKey,
+  typeUsesSupplierTerm,
+} from './document-kinds'
 import Field from './Field'
 import { failedSave, localError, type FieldMessages } from './form-errors'
 
-const TYPES = Object.keys(DOCUMENT_TYPE_LABELS) as DocumentType[]
-const LETTERS = ['A', 'B', 'C', 'M', 'X']
-
 interface Details {
-  letter: string
   number: string
   issueDate: string
   dueDate: string
@@ -32,7 +35,7 @@ interface SuspectedDuplicatePrompt {
   another: boolean
 }
 
-const EMPTY: Details = { letter: '', number: '', issueDate: '', dueDate: '', total: '', notes: '' }
+const EMPTY: Details = { number: '', issueDate: '', dueDate: '', total: '', notes: '' }
 
 /** *Cargar documento*, with the supplier from the path preselected. */
 function DocumentForm() {
@@ -42,7 +45,9 @@ function DocumentForm() {
   const ids = useId()
   const [suppliers, setSuppliers] = useState<ApiResult<SupplierList> | null>(null)
   const [supplierId, setSupplierId] = useState(id)
-  const [type, setType] = useState<DocumentType>(params.get('tipo') === 'saldo-inicial' ? 'opening_balance' : 'invoice')
+  const initialOpening = params.get('tipo') === 'saldo-inicial'
+  const [type, setType] = useState<DocumentType>(initialOpening ? 'opening_balance' : 'invoice')
+  const [letter, setLetter] = useState<string | null>(initialOpening ? null : 'A')
   const [details, setDetails] = useState<Details>(EMPTY)
   const [saving, setSaving] = useState(false)
   const [fieldMessages, setFieldMessages] = useState<FieldMessages>({})
@@ -68,7 +73,21 @@ function DocumentForm() {
   const supplier = suppliers?.ok ? suppliers.value.suppliers.find((s) => s.id === supplierId) : undefined
   const isOpening = type === 'opening_balance'
   const hasDueDate = type !== 'credit_note'
-  const needsTypedDueDate = (type === 'invoice' || type === 'delivery_note') && supplier?.paymentTermDays === null
+  const needsTypedDueDate = typeUsesSupplierTerm(type) && supplier?.paymentTermDays === null
+  const kindOptions = documentKindOptions({ includeOpeningBalance: true })
+
+  function handleKindChange(kindKey: string) {
+    setSavedNotice(false)
+    setSuspectedDuplicate(null)
+    const next = parseDocumentKindKey(kindKey)
+    setType(next.type)
+    setLetter(next.letter)
+    if (next.type === 'credit_note' && details.dueDate !== '') {
+      setDetails((d) => ({ ...d, dueDate: '' }))
+    } else if (next.type === 'opening_balance' && details.number !== '') {
+      setDetails((d) => ({ ...d, number: '' }))
+    }
+  }
 
   async function submitDocument(another: boolean, allowSuspectedDuplicate: boolean) {
     setFormMessage(null)
@@ -81,7 +100,7 @@ function DocumentForm() {
     const input: DocumentInput = {
       supplierId,
       type,
-      letter: isOpening || details.letter === '' ? null : details.letter,
+      letter: isOpening ? null : normalizeLetterForType(type, letter),
       number: isOpening ? null : details.number,
       issueDate: details.issueDate,
       dueDate: !hasDueDate || details.dueDate === '' ? null : details.dueDate,
@@ -129,7 +148,7 @@ function DocumentForm() {
   return (
     <section className="screen screen-narrow">
       <div className="top-bar">
-        <Link className="back" to={`/proveedores/${supplierId}`}>
+        <Link className="back" to={`/proveedores/${id}`}>
           <IconArrowLeft size={16} />
           <span>Cancelar</span>
         </Link>
@@ -166,15 +185,12 @@ function DocumentForm() {
         <Field id={`${ids}-type`} label="Tipo">
           <select
             id={`${ids}-type`}
-            value={type}
-            onChange={(e) => {
-              setSuspectedDuplicate(null)
-              setType(TYPES.find((t) => t === e.target.value) ?? 'invoice')
-            }}
+            value={documentKindKey(type, letter)}
+            onChange={(e) => handleKindChange(e.target.value)}
           >
-            {TYPES.map((t) => (
-              <option key={t} value={t}>
-                {DOCUMENT_TYPE_LABELS[t]}
+            {kindOptions.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
               </option>
             ))}
           </select>
@@ -186,26 +202,15 @@ function DocumentForm() {
         </Field>
 
         {!isOpening && (
-          <div className="pair">
-            <Field id={`${ids}-letter`} label="Letra">
-              <select id={`${ids}-letter`} value={details.letter} onChange={(e) => set('letter', e.target.value)}>
-                <option value="">—</option>
-                {LETTERS.map((letter) => (
-                  <option key={letter} value={letter}>
-                    {letter}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field id={`${ids}-number`} label="Número" error={fieldMessages.number}>
-              <input
-                id={`${ids}-number`}
-                className="tabular"
-                value={details.number}
-                onChange={(e) => set('number', e.target.value)}
-              />
-            </Field>
-          </div>
+          <Field id={`${ids}-number`} label="Número" error={fieldMessages.number}>
+            <input
+              id={`${ids}-number`}
+              className="tabular"
+              placeholder="0001-00012345"
+              value={details.number}
+              onChange={(e) => set('number', e.target.value)}
+            />
+          </Field>
         )}
 
         <div className={hasDueDate ? 'form-row-2' : undefined}>

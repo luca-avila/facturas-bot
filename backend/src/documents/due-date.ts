@@ -20,13 +20,24 @@ export interface StoredDueDate {
   source: DueDateSource | null;
 }
 
+/** True for document types whose due date follows the supplier's payment term. */
+function usesSupplierTerm(type: DocumentType | null): boolean {
+  return (
+    type === 'invoice' ||
+    type === 'delivery_note' ||
+    type === 'debit_note' ||
+    type === 'ticket'
+  );
+}
+
 /**
- * The only due-date rule (D4). A typed date wins. Otherwise invoices and
- * delivery notes take the issue date plus the supplier's term, and need a
- * typed date when there's no term. An edit that keeps the supplier of an
- * invoice or delivery note due by its term keeps the term its stored date was
- * computed with, even if the supplier's term changed since. Opening balances
- * never use the term, and credit notes never have a due date.
+ * The only due-date rule (D4). A typed date wins. Otherwise invoices,
+ * delivery notes, debit notes and tickets take the issue date plus the
+ * supplier's term, and need a typed date when there's no term. An edit that
+ * keeps the supplier of a term-using document due by its term keeps the term
+ * its stored date was computed with, even if the supplier's term changed
+ * since. Opening balances never use the term, and credit notes never have a
+ * due date.
  */
 export function resolveDueDate(input: {
   type: DocumentType;
@@ -39,7 +50,9 @@ export function resolveDueDate(input: {
   const { type, issueDate, typedDueDate, paymentTermDays } = input;
   switch (type) {
     case 'invoice':
-    case 'delivery_note': {
+    case 'delivery_note':
+    case 'debit_note':
+    case 'ticket': {
       if (typedDueDate !== null)
         return { dueDate: typedDueDate, source: 'manual' };
       const termDays = keptTermDays(input.edit) ?? paymentTermDays;
@@ -63,7 +76,7 @@ export function resolveDueDate(input: {
 
 /**
  * The days between the stored issue and due dates, when the stored document
- * is an invoice or delivery note due by the term of the supplier it keeps.
+ * is a term-using type due by the term of the supplier it keeps.
  */
 function keptTermDays(edit: {
   supplierId: string;
@@ -71,7 +84,7 @@ function keptTermDays(edit: {
 } | undefined): number | null {
   if (edit === undefined) return null;
   const { stored } = edit;
-  if (stored.type !== 'invoice' && stored.type !== 'delivery_note') return null;
+  if (!usesSupplierTerm(stored.type)) return null;
   if (stored.source !== 'supplier_term') return null;
   if (stored.supplierId !== edit.supplierId) return null;
   if (stored.issueDate === null || stored.dueDate === null) return null;

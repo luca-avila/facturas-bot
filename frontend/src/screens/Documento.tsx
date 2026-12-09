@@ -21,17 +21,23 @@ import {
 import { documentTitle, formatDate, formatDecimal, formatMoney } from '../format'
 import { invalidateErrorCount } from '../error-count'
 import { IconArrowLeft, IconLock } from '../Icons'
-import { ACCEPT_ISSUE_LABELS, DOCUMENT_TYPE_LABELS, ISSUE_MESSAGES, REVIEW_STATUS_LABELS } from '../labels'
+import { ACCEPT_ISSUE_LABELS, ISSUE_MESSAGES, REVIEW_STATUS_LABELS } from '../labels'
 import type { LoadedPdf } from '../pdf-viewer'
 import { useMediaQuery } from '../use-media-query'
 import {
-  allowedTypesForSource,
   buildUpdatePayload,
   initialEditValues,
   isAppliedLocked,
   isEditDirty,
   type DocumentEditValues,
 } from './document-edit'
+import {
+  documentKindKey,
+  documentKindOptions,
+  parseDocumentKindKey,
+  typeAllowsLetter,
+  typeUsesSupplierTerm,
+} from './document-kinds'
 import DateInput from './DateInput'
 import Field from './Field'
 import { failedSave, localError, type FieldMessages } from './form-errors'
@@ -42,7 +48,6 @@ const POLL_MS = 3000
 
 const NBSP = ' '
 const MISSING = '—'
-const LETTERS = ['A', 'B', 'C', 'M', 'X']
 
 interface Loaded {
   key: string
@@ -887,7 +892,10 @@ function DatosForm({
   const dueDateInputRef = useRef<HTMLInputElement>(null)
   const locked = isAppliedLocked(doc)
   const dirty = isEditDirty(doc, values)
-  const allowedTypes = allowedTypesForSource(doc.source)
+  const kindOptions = documentKindOptions({
+    includeOpeningBalance: doc.source === 'manual',
+    current: { type: values.type, letter: values.letter === '' ? null : values.letter },
+  })
   const supplierList = suppliers?.ok ? suppliers.value.suppliers : []
   const selectedSupplier = supplierList.find((s) => s.id === values.supplierId)
   const supplierTermDays =
@@ -908,7 +916,7 @@ function DatosForm({
   function handleSupplierChange(nextSupplierId: string) {
     const nextSupplier = supplierList.find((s) => s.id === nextSupplierId)
     let nextDueDateSource = values.dueDateSource
-    if (values.type === 'invoice' || values.type === 'delivery_note') {
+    if (typeUsesSupplierTerm(values.type)) {
       const hasTerm = nextSupplier?.paymentTermDays !== null && nextSupplier?.paymentTermDays !== undefined
       const preservesOriginalTerm =
         nextSupplierId === doc.supplier?.id && doc.dueDateSource === 'supplier_term' && doc.dueDate !== null
@@ -924,18 +932,30 @@ function DatosForm({
     onChange({ ...values, supplierId: nextSupplierId, dueDateSource: nextDueDateSource })
   }
 
-  function handleTypeChange(nextType: DocumentType) {
+  function handleKindChange(nextType: DocumentType, nextLetter: string | null) {
     let nextDueDateSource = values.dueDateSource
     let nextDueDate = values.dueDate
+    let nextNumber = values.number
+    let nextSubtotal = values.subtotal
     if (nextType === 'credit_note') {
       nextDueDateSource = null
       nextDueDate = ''
     } else if (nextType === 'opening_balance') {
       nextDueDateSource = nextDueDate.trim() !== '' ? 'manual' : null
+      nextNumber = ''
+      nextSubtotal = ''
     } else if (nextDueDateSource === null) {
       nextDueDateSource = supplierTermDays !== null ? 'supplier_term' : null
     }
-    onChange({ ...values, type: nextType, dueDateSource: nextDueDateSource, dueDate: nextDueDate })
+    onChange({
+      ...values,
+      type: nextType,
+      letter: nextLetter ?? '',
+      number: nextNumber,
+      subtotal: nextSubtotal,
+      dueDateSource: nextDueDateSource,
+      dueDate: nextDueDate,
+    })
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1029,47 +1049,32 @@ function DatosForm({
           <Field id={`${ids}-type`} label={locked ? 'Tipo (bloqueado)' : 'Tipo'}>
             <select
               id={`${ids}-type`}
-              value={values.type}
+              value={documentKindKey(values.type, values.letter === '' ? null : values.letter)}
               disabled={locked || saving}
-              onChange={(e) =>
-                handleTypeChange(allowedTypes.find((t) => t === e.target.value) ?? 'invoice')
-              }
+              onChange={(e) => {
+                const { type: nextType, letter: nextLetter } = parseDocumentKindKey(e.target.value)
+                handleKindChange(nextType, nextLetter)
+              }}
             >
-              {allowedTypes.map((t) => (
-                <option key={t} value={t}>
-                  {DOCUMENT_TYPE_LABELS[t]}
+              {kindOptions.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.label}
                 </option>
               ))}
             </select>
           </Field>
 
           {!isOpening && (
-            <div className="pair">
-              <Field id={`${ids}-letter`} label="Letra">
-                <select
-                  id={`${ids}-letter`}
-                  value={values.letter}
-                  disabled={saving}
-                  onChange={(e) => set('letter', e.target.value)}
-                >
-                  <option value="">—</option>
-                  {LETTERS.map((letter) => (
-                    <option key={letter} value={letter}>
-                      {letter}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field id={`${ids}-number`} label="Número" error={fieldMessages.number}>
-                <input
-                  id={`${ids}-number`}
-                  className="tabular"
-                  value={values.number}
-                  disabled={saving}
-                  onChange={(e) => set('number', e.target.value)}
-                />
-              </Field>
-            </div>
+            <Field id={`${ids}-number`} label="Número" error={fieldMessages.number}>
+              <input
+                id={`${ids}-number`}
+                className="tabular"
+                placeholder="0001-00012345"
+                value={values.number}
+                disabled={saving}
+                onChange={(e) => set('number', e.target.value)}
+              />
+            </Field>
           )}
 
           <div className="form-row-2">
@@ -1171,7 +1176,7 @@ function DatosForm({
         <div className="form-card">
           <span className="form-section-title">Importes</span>
 
-          {!isOpening && (
+          {!isOpening && (values.type !== 'delivery_note' || values.subtotal.trim() !== '') && (
             <Field id={`${ids}-subtotal`} label="Subtotal" error={fieldMessages.subtotal}>
               <input
                 id={`${ids}-subtotal`}
@@ -1213,12 +1218,14 @@ function DatosForm({
             )}
           </Field>
 
-          <dl className="data-list">
-            <div>
-              <dt>CAE</dt>
-              <dd className={doc.cae !== null ? 'mono' : undefined}>{doc.cae ?? MISSING}</dd>
-            </div>
-          </dl>
+          {(doc.cae !== null || (doc.source === 'upload' && typeAllowsLetter(values.type))) && (
+            <dl className="data-list">
+              <div>
+                <dt>CAE</dt>
+                <dd className={doc.cae !== null ? 'mono' : undefined}>{doc.cae ?? MISSING}</dd>
+              </div>
+            </dl>
+          )}
         </div>
 
         <div className="form-card">

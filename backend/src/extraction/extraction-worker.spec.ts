@@ -393,8 +393,8 @@ describe('ExtractionWorker: claiming, leases and retries', () => {
     expect(await h.workerEntries(id)).toEqual([]);
   });
 
-  it('extracts a stored PDF using a document block and records prompt_version 2', async () => {
-    expect(PROMPT_VERSION).toBe('2');
+  it('extracts a stored PDF using a document block and records prompt_version 3', async () => {
+    expect(PROMPT_VERSION).toBe('3');
     await knownSupplier();
     const bytes = pdf({ pages: 3 });
     const id = await h.uploadPdf(bytes);
@@ -421,7 +421,7 @@ describe('ExtractionWorker: claiming, leases and retries', () => {
     ]);
     expect(await h.job(id)).toMatchObject({
       status: 'succeeded',
-      prompt_version: '2',
+      prompt_version: '3',
     });
     expect(await h.document(id)).toMatchObject({
       review_status: 'unreviewed',

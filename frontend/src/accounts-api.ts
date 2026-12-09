@@ -1,6 +1,6 @@
 // The supplier and document endpoints. The types mirror the backend's.
 
-export type DocumentType = 'invoice' | 'delivery_note' | 'credit_note' | 'opening_balance'
+export type DocumentType = 'invoice' | 'delivery_note' | 'credit_note' | 'debit_note' | 'ticket' | 'opening_balance'
 export type DocumentSource = 'upload' | 'manual'
 export type ReviewStatus = 'processing' | 'error' | 'unreviewed' | 'reviewed'
 export type DueDateSource = 'supplier_term' | 'manual'
@@ -325,7 +325,7 @@ export interface UpdateDocumentInput {
 
 export interface TermPreviewDocument {
   id: string
-  type: 'invoice' | 'delivery_note'
+  type: 'invoice' | 'delivery_note' | 'debit_note' | 'ticket'
   letter: string | null
   number: string | null
   issueDate: string | null

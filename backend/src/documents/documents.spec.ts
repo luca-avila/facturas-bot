@@ -178,12 +178,16 @@ describe('documents', () => {
       });
     });
 
-    it.each(['invoice', 'delivery_note'])(
+    it.each(['invoice', 'delivery_note', 'debit_note', 'ticket'])(
       'keeps a typed due date on a %s over the term, as manual',
       async (type) => {
         const supplier = await newSupplier(30);
         const id = await enter(
-          invoice(supplier, { type, dueDate: '2026-12-01' }),
+          invoice(supplier, {
+            type,
+            letter: type === 'invoice' || type === 'debit_note' ? 'A' : null,
+            dueDate: '2026-12-01',
+          }),
         );
         expect(await stored(id)).toMatchObject({
           type,
@@ -193,14 +197,25 @@ describe('documents', () => {
       },
     );
 
-    it('computes a delivery note due date from the term too', async () => {
-      const supplier = await newSupplier(30);
-      const id = await enter(invoice(supplier, { type: 'delivery_note' }));
-      expect(await stored(id)).toMatchObject({
-        dueDate: '2026-11-08',
-        dueDateSource: 'supplier_term',
-      });
-    });
+    it.each(['delivery_note', 'debit_note', 'ticket'])(
+      'computes a %s due date from the term too and counts it as debt',
+      async (type) => {
+        const supplier = await newSupplier(30);
+        const id = await enter(
+          invoice(supplier, {
+            type,
+            letter: type === 'debit_note' ? 'E' : null,
+          }),
+        );
+        expect(await stored(id)).toMatchObject({
+          type,
+          letter: type === 'debit_note' ? 'E' : null,
+          dueDate: '2026-11-08',
+          dueDateSource: 'supplier_term',
+        });
+        expect((await account(supplier)).overdue).toBe('86900.50');
+      },
+    );
 
     it('refuses an invoice without a due date from a supplier with no term, and writes nothing', async () => {
       const supplier = await newSupplier(null);
@@ -273,6 +288,9 @@ describe('documents', () => {
       ],
       ['an unknown type', { type: 'receipt' }],
       ['an unknown letter', { letter: 'Z' }],
+      ['letter X on an invoice', { letter: 'X' }],
+      ['a letter on a delivery note', { type: 'delivery_note', letter: 'A' }],
+      ['a letter on a ticket', { type: 'ticket', letter: 'A' }],
       ['a number as the total', { total: 100 }],
       ['a missing key', { notes: undefined }],
     ])('refuses %s with 400 and no field errors', async (_, overrides) => {
@@ -327,10 +345,12 @@ describe('documents', () => {
       it('accepts the same number with another type, another letter or another supplier', async () => {
         const supplier = await newSupplier(30);
         await enter(invoice(supplier));
-        await enter(invoice(supplier, { type: 'delivery_note' }));
+        await enter(invoice(supplier, { type: 'delivery_note', letter: null }));
         await enter(invoice(supplier, { letter: 'B' }));
+        await enter(invoice(supplier, { letter: 'E' }));
+        await enter(invoice(supplier, { type: 'debit_note', letter: null }));
         await enter(invoice(await newSupplier(30)));
-        expect(await documentsOf(supplier)).toBe(3);
+        expect(await documentsOf(supplier)).toBe(5);
       });
 
       it('accepts the number again once the first is deleted', async () => {
@@ -402,13 +422,14 @@ describe('documents', () => {
     });
 
     describe('a due date before the issue date', () => {
-      it.each(['invoice', 'delivery_note'])(
+      it.each(['invoice', 'delivery_note', 'debit_note', 'ticket'])(
         'refuses it on a %s with due_date_before_issue, and writes nothing',
         async (type) => {
           const supplier = await newSupplier(30);
           const res = await post(
             invoice(supplier, {
               type,
+              letter: type === 'invoice' || type === 'debit_note' ? 'A' : null,
               issueDate: '2026-11-10',
               dueDate: '2025-12-10',
             }),
@@ -876,7 +897,7 @@ describe('documents', () => {
       const existingId = await enter(
         invoice(supplierId, {
           type: 'delivery_note',
-          letter: 'X',
+          letter: null,
           number: null,
           issueDate: '2026-10-15',
           total: '12345.67',
@@ -888,7 +909,7 @@ describe('documents', () => {
           reviewStatus: 'error',
           type: 'delivery_note',
           supplierId,
-          letter: 'X',
+          letter: null,
           number: null,
           numberNormalized: null,
           issueDate: new Date('2026-10-15T00:00:00Z'),
@@ -919,7 +940,7 @@ describe('documents', () => {
         suspectedDuplicate: {
           id: existingId,
           type: 'delivery_note',
-          letter: 'X',
+          letter: null,
           number: null,
           issueDate: '2026-10-15',
           total: '12345.67',
@@ -1620,6 +1641,7 @@ describe('documents', () => {
           editPayload(s2, { number: '0001-00000010', total: '1000.00' }),
           editPayload(s1, {
             type: 'delivery_note',
+            letter: null,
             number: '0001-00000010',
             total: '1000.00',
           }),
@@ -2134,7 +2156,7 @@ describe('documents', () => {
           reviewStatus: 'error',
           type: 'delivery_note',
           supplierId,
-          letter: 'X',
+          letter: null,
           number: null,
           numberNormalized: null,
           issueDate: new Date('2026-10-09'),
@@ -2147,7 +2169,7 @@ describe('documents', () => {
         await enter(
           invoice(supplierId, {
             type: 'delivery_note',
-            letter: 'X',
+            letter: null,
             number: null,
             issueDate: '2026-10-09',
             total: '1000.00',
@@ -2176,7 +2198,7 @@ describe('documents', () => {
         const firstId = await enter(
           invoice(supplierId, {
             type: 'delivery_note',
-            letter: 'X',
+            letter: null,
             number: null,
             issueDate: '2026-10-15',
             total: '15000.00',
@@ -2185,7 +2207,7 @@ describe('documents', () => {
 
         const dupPayload = invoice(supplierId, {
           type: 'delivery_note',
-          letter: 'X',
+          letter: null,
           number: null,
           issueDate: '2026-10-15',
           total: '15000.00',
@@ -2276,7 +2298,7 @@ describe('documents', () => {
         await post(
           invoice(supplierId, {
             type: 'delivery_note',
-            letter: 'X',
+            letter: null,
             number: null,
             issueDate: '2026-10-16',
             total: '15000.00',
@@ -2298,7 +2320,7 @@ describe('documents', () => {
         await post(
           invoice(otherSupplierId, {
             type: 'delivery_note',
-            letter: 'X',
+            letter: null,
             number: null,
             issueDate: '2026-10-15',
             total: '15000.00',
@@ -2308,7 +2330,7 @@ describe('documents', () => {
         await post(
           invoice(supplierId, {
             type: 'delivery_note',
-            letter: 'X',
+            letter: null,
             number: null,
             issueDate: '2026-10-15',
             total: '15001.00',
@@ -2320,7 +2342,7 @@ describe('documents', () => {
         const supplierId = await newSupplier(30);
         const payload = invoice(supplierId, {
           type: 'delivery_note',
-          letter: 'X',
+          letter: null,
           number: null,
           issueDate: '2026-10-18',
           total: '22222.00',
@@ -2584,7 +2606,7 @@ describe('documents', () => {
         const existingId = await enter(
           invoice(supplierId, {
             type: 'delivery_note',
-            letter: 'X',
+            letter: null,
             number: null,
             issueDate: '2026-10-20',
             total: '3300.00',
@@ -2641,7 +2663,7 @@ describe('documents', () => {
         const soloId = await enter(
           invoice(supplierId, {
             type: 'delivery_note',
-            letter: 'X',
+            letter: null,
             number: null,
             issueDate: '2026-10-25',
             total: '4400.00',
@@ -2651,13 +2673,58 @@ describe('documents', () => {
           soloId,
           editPayload(supplierId, {
             type: 'delivery_note',
-            letter: 'X',
+            letter: null,
             number: null,
             issueDate: '2026-10-25',
             total: '4400.00',
             notes: 'Solo notas',
           }),
         ).expect(204);
+      });
+
+      it('enforces letter-per-type rules on PUT (rejects X, rejects letter on delivery_note/ticket, accepts E on fiscal types)', async () => {
+        const supplierId = await newSupplier(30);
+        const docId = await enter(invoice(supplierId, { number: '0003-00008001' }));
+
+        for (const bad of [
+          { type: 'invoice', letter: 'X' },
+          { type: 'delivery_note', letter: 'A' },
+          { type: 'ticket', letter: 'A' },
+        ]) {
+          await put(
+            docId,
+            editPayload(supplierId, {
+              ...bad,
+              number: '0003-00008001',
+            }),
+          ).expect(400);
+        }
+
+        await put(
+          docId,
+          editPayload(supplierId, {
+            type: 'debit_note',
+            letter: 'E',
+            number: '0003-00008001',
+          }),
+        ).expect(204);
+        expect(await stored(docId)).toMatchObject({
+          type: 'debit_note',
+          letter: 'E',
+        });
+
+        await put(
+          docId,
+          editPayload(supplierId, {
+            type: 'ticket',
+            letter: null,
+            number: '0003-00008001',
+          }),
+        ).expect(204);
+        expect(await stored(docId)).toMatchObject({
+          type: 'ticket',
+          letter: null,
+        });
       });
     });
   });

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Money } from '../common/money.js';
-import { Prisma } from '../generated/prisma/client.js';
+import { type DocumentType, Prisma } from '../generated/prisma/client.js';
 
 export interface SuspectedDuplicateQuery {
   /** Exclude this document id when checking an existing document; null on manual create. */
@@ -16,7 +16,7 @@ export interface SuspectedDuplicateQuery {
 
 export interface SuspectedDuplicateRef {
   id: string;
-  type: 'invoice' | 'delivery_note' | 'credit_note';
+  type: Exclude<DocumentType, 'opening_balance'>;
   letter: string | null;
   number: string | null;
   issueDate: string;
@@ -25,7 +25,7 @@ export interface SuspectedDuplicateRef {
 
 interface SuspectedDuplicateRow {
   id: string;
-  type: 'invoice' | 'delivery_note' | 'credit_note';
+  type: Exclude<DocumentType, 'opening_balance'>;
   letter: string | null;
   number: string | null;
   issue_date: string;

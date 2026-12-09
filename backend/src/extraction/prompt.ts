@@ -5,7 +5,7 @@ import { z } from 'zod/v4';
  * `max_tokens`. Changing any of it after merge bumps `PROMPT_VERSION`, so each
  * stored result can be traced to what produced it.
  */
-export const PROMPT_VERSION = '2';
+export const PROMPT_VERSION = '3';
 
 /** Chosen from the levels that passed every sample in the extraction test (system-design.md). */
 export const EXTRACTION_EFFORT: ExtractionEffort = 'medium';
@@ -26,7 +26,7 @@ export const PROMPT = `These photos or PDF pages are one document that a restaur
 - Argentine ARCA/AFIP PDFs often contain multiple pages labeled "ORIGINAL", "DUPLICADO", and "TRIPLICADO" of the same comprobante. Extract the comprobante once without duplicating lines or taxes across copies.
 - The CAE expiry date (Fecha de Vto. de CAE, Vto. CAE) is not a payment due date. It goes in caeDueDate only.
 - Ignore handwriting, stamps, highlighter, and text showing through from the back of the page or from another page.
-- If the document doesn't show an invoice, a delivery note or a credit note, set isDocument to false and type to "other", leave every other field null and the lists empty.`;
+- If the document doesn't show an invoice (factura), delivery note (remito), credit note (nota de crédito), debit note (nota de débito) or ticket, set isDocument to false and type to "other", leave every other field null and the lists empty.`;
 
 // No .int(), .regex() or .min(): parse() throws on a value that breaks the
 // schema, so one odd field would fail the whole attempt. The mapping checks
@@ -50,17 +50,26 @@ export const EXTRACTION_SCHEMA = z.object({
   isDocument: z
     .boolean()
     .describe(
-      'True only if the document shows an invoice (factura), a delivery note (remito) or a credit note (nota de crédito).',
+      'True only if the document shows an invoice (factura), a delivery note (remito), a credit note (nota de crédito), a debit note (nota de débito) or a ticket.',
     ),
   type: z
-    .enum(['invoice', 'delivery_note', 'credit_note', 'other'])
+    .enum([
+      'invoice',
+      'delivery_note',
+      'credit_note',
+      'debit_note',
+      'ticket',
+      'other',
+    ])
     .describe(
-      'factura: invoice. remito: delivery_note. nota de crédito: credit_note. Anything else, including a nota de débito, a presupuesto or a recibo: other.',
+      'factura: invoice. remito: delivery_note. nota de crédito: credit_note. nota de débito: debit_note. ticket / comprobante de caja: ticket. Anything else, such as a presupuesto or a recibo: other.',
     ),
   letter: z
-    .enum(['A', 'B', 'C', 'M', 'X'])
+    .enum(['A', 'B', 'C', 'M', 'E'])
     .nullable()
-    .describe('The large letter in the box at the top.'),
+    .describe(
+      'The large letter in the box at the top (A, B, C, M, or E) on invoices, credit notes, and debit notes. Null on delivery notes (remitos), tickets, or when no fiscal letter is printed (ignore R or X).',
+    ),
   number: z
     .string()
     .nullable()

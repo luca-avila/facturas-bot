@@ -7,6 +7,7 @@ import type {
   UpdateDocumentInput,
 } from '../accounts-api'
 import { formatAmountInput, parseAmountInput } from '../format'
+import { normalizeLetterForType } from './document-kinds'
 
 export interface DocumentEditValues {
   supplierId: string
@@ -21,8 +22,15 @@ export interface DocumentEditValues {
   notes: string
 }
 
-const UPLOAD_TYPES: readonly DocumentType[] = ['invoice', 'delivery_note', 'credit_note']
-const MANUAL_TYPES: readonly DocumentType[] = ['invoice', 'delivery_note', 'credit_note', 'opening_balance']
+const UPLOAD_TYPES: readonly DocumentType[] = ['invoice', 'delivery_note', 'credit_note', 'debit_note', 'ticket']
+const MANUAL_TYPES: readonly DocumentType[] = [
+  'invoice',
+  'delivery_note',
+  'credit_note',
+  'debit_note',
+  'ticket',
+  'opening_balance',
+]
 
 export function allowedTypesForSource(source: DocumentSource): readonly DocumentType[] {
   return source === 'upload' ? UPLOAD_TYPES : MANUAL_TYPES
@@ -42,10 +50,11 @@ export function initialDueDateSource(doc: DocumentDetail, type: DocumentType): D
 
 export function initialEditValues(doc: DocumentDetail): DocumentEditValues {
   const type: DocumentType = doc.type ?? 'invoice'
+  const letter = normalizeLetterForType(type, doc.letter) ?? ''
   return {
     supplierId: doc.supplier?.id ?? '',
     type,
-    letter: doc.letter ?? '',
+    letter,
     number: doc.number ?? '',
     issueDate: doc.issueDate ?? '',
     dueDate: doc.dueDate ?? '',
@@ -113,7 +122,7 @@ export function buildUpdatePayload(values: DocumentEditValues): PayloadResult {
     }
   }
 
-  const letter = values.letter === '' ? null : values.letter
+  const letter = normalizeLetterForType(values.type, values.letter === '' ? null : values.letter)
   const number = values.number.trim() === '' ? null : values.number
 
   if (values.type === 'credit_note') {

@@ -155,6 +155,17 @@ describe('documentTitle', () => {
       'Nota de crédito B 0001-00000042',
     )
   })
+
+  it('names a debit note and a ticket', () => {
+    expect(documentTitle({ type: 'debit_note', letter: 'E', number: '0001-00000010' })).toBe(
+      'Nota de débito E 0001-00000010',
+    )
+    expect(documentTitle({ type: 'debit_note', letter: null, number: '0001-00000010' })).toBe(
+      'Nota de débito 0001-00000010',
+    )
+    expect(documentTitle({ type: 'ticket', letter: null, number: '0001-00000020' })).toBe('Ticket 0001-00000020')
+    expect(documentTitle({ type: 'ticket', letter: null, number: null })).toBe('Ticket s/n')
+  })
 })
 
 describe('formatPageCount', () => {

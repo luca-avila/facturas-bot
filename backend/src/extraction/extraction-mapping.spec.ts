@@ -246,4 +246,23 @@ describe('mapExtraction', () => {
       }),
     ).toEqual(mapExtraction(base));
   });
+
+  it('maps debit_note with letter E or null, and forces letter null on delivery_note and ticket', () => {
+    expect(read({ type: 'debit_note', letter: 'E' })).toMatchObject({
+      type: 'debit_note',
+      letter: 'E',
+    });
+    expect(read({ type: 'debit_note', letter: null })).toMatchObject({
+      type: 'debit_note',
+      letter: null,
+    });
+    expect(read({ type: 'ticket', letter: 'A' })).toMatchObject({
+      type: 'ticket',
+      letter: null,
+    });
+    expect(read({ type: 'delivery_note', letter: 'A' })).toMatchObject({
+      type: 'delivery_note',
+      letter: null,
+    });
+  });
 });
