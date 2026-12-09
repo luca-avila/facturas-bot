@@ -179,6 +179,7 @@ describe('balances', () => {
           name: `Panadería ${token}`,
           legalName: null,
           paymentTermDays: 30,
+          concept: null,
           ...ZERO,
         },
       ]);
@@ -324,9 +325,121 @@ describe('balances', () => {
       ['an unknown sort', 'sort=newest'],
       ['a repeated sort', 'sort=name&sort=total'],
       ['a repeated search', 'q=a&q=b'],
+      ['an invalid conceptId', 'conceptId=not-a-uuid'],
+      ['a repeated conceptId', 'conceptId=none&conceptId=none'],
     ])('returns 400 for %s', async (_, query) => {
       const res = await get(`/api/suppliers?${query}`).expect(400);
       expect(res.body).toEqual({ errors: [] });
+    });
+
+    describe('concepts in list and account', () => {
+      it('projects concept, matches concept name in q, filters by conceptId or none, and updates totals', async () => {
+        const token = randomUUID();
+        const lacteos = await prisma.concept.create({
+          data: { name: `Lácteos ${token}` },
+        });
+        const bebidas = await prisma.concept.create({
+          data: { name: `Bebidas ${token}` },
+        });
+
+        const sLacteos = await prisma.supplier.create({
+          data: { name: `Tambo ${token}`, conceptId: lacteos.id },
+        });
+        const sBebidas = await prisma.supplier.create({
+          data: { name: `Soda ${token}`, conceptId: bebidas.id },
+        });
+        const sNone = await prisma.supplier.create({
+          data: { name: `Varios ${token}`, conceptId: null },
+        });
+
+        await insertDocument(sLacteos.id, {
+          due_date: '2026-12-31',
+          total: '100.00',
+        });
+        await insertDocument(sBebidas.id, {
+          due_date: '2026-11-01',
+          total: '200.00',
+        });
+        await insertPayment(sNone.id, { amount: '50.00' });
+
+        expect((await account(sLacteos.id)).concept).toEqual({
+          id: lacteos.id,
+          name: lacteos.name,
+        });
+
+        // Search matches concept name ignoring accents and case.
+        const qRes = await list(
+          `q=${encodeURIComponent(`LACTEOS ${token.toUpperCase()}`)}`,
+        );
+        expect(qRes.suppliers.map((s) => s.id)).toEqual([sLacteos.id]);
+        expect(qRes.suppliers[0].concept).toEqual({
+          id: lacteos.id,
+          name: lacteos.name,
+        });
+
+        // Filter by conceptId updates rows and totals.
+        const cRes = await list(`q=${token}&conceptId=${bebidas.id}`);
+        expect(cRes.suppliers.map((s) => s.id)).toEqual([sBebidas.id]);
+        expect(cRes.totals).toEqual({
+          notDue: '0.00',
+          overdue: '200.00',
+          credit: '0.00',
+          balance: '200.00',
+        });
+
+        // Filter by conceptId=none returns only suppliers with null concept.
+        const noneRes = await list(`q=${token}&conceptId=none`);
+        expect(noneRes.suppliers.map((s) => s.id)).toEqual([sNone.id]);
+        expect(noneRes.suppliers[0].concept).toBeNull();
+        expect(noneRes.totals).toEqual({
+          notDue: '0.00',
+          overdue: '0.00',
+          credit: '50.00',
+          balance: '-50.00',
+        });
+      });
+
+      it('sorts by concept with Spanish collator, places null last, and breaks ties by name', async () => {
+        const token = randomUUID();
+        const cNandu = await prisma.concept.create({
+          data: { name: `Ñoquis ${token}` },
+        });
+        const cAcido = await prisma.concept.create({
+          data: { name: `Ácido ${token}` },
+        });
+        const cBebidas = await prisma.concept.create({
+          data: { name: `bebidas ${token}` },
+        });
+
+        const sNullZ = await prisma.supplier.create({
+          data: { name: `Zeta ${token}`, conceptId: null },
+        });
+        const sNullA = await prisma.supplier.create({
+          data: { name: `Abeja ${token}`, conceptId: null },
+        });
+        const sNandu = await prisma.supplier.create({
+          data: { name: `Pasta ${token}`, conceptId: cNandu.id },
+        });
+        const sBebZ = await prisma.supplier.create({
+          data: { name: `Soda Z ${token}`, conceptId: cBebidas.id },
+        });
+        const sBebA = await prisma.supplier.create({
+          data: { name: `Soda A ${token}`, conceptId: cBebidas.id },
+        });
+        const sAcido = await prisma.supplier.create({
+          data: { name: `Limón ${token}`, conceptId: cAcido.id },
+        });
+
+        const res = await list(`q=${token}&sort=concept`);
+        expect(res.suppliers.map((s) => s.id)).toEqual([
+          sAcido.id,
+          sBebA.id,
+          sBebZ.id,
+          sNandu.id,
+          sNullA.id,
+          sNullZ.id,
+        ]);
+      });
     });
   });
 
@@ -519,6 +632,7 @@ describe('balances', () => {
         legalName: 'El Ceibo S.R.L.',
         cuit: null,
         paymentTermDays: 30,
+        concept: null,
         notes: 'Martes',
         notDue: '0.00',
         overdue: '86900.50',

@@ -19,6 +19,7 @@ import {
   type SupplierSort,
 } from '../balances/balances.types.js';
 import { invalidRequest } from '../common/field-errors.js';
+import { isUuid } from '../common/uuid.js';
 import { parseSupplierInput, parseTermInput } from './supplier-input.js';
 import { SuppliersService, type TermPreview } from './suppliers.service.js';
 
@@ -26,20 +27,23 @@ function isSupplierSort(value: string): value is SupplierSort {
   return (SUPPLIER_SORTS as readonly string[]).includes(value);
 }
 
-/** `?q=&sort=`. A repeated parameter arrives as an array, and is malformed. */
+/** `?q=&sort=&conceptId=`. A repeated parameter arrives as an array, and is malformed. */
 function parseListQuery(query: Record<string, unknown>): {
   q: string;
   sort: SupplierSort;
+  conceptId: string;
 } {
-  const { q = '', sort = 'overdue' } = query;
+  const { q = '', sort = 'overdue', conceptId = '' } = query;
   if (
     typeof q !== 'string' ||
     typeof sort !== 'string' ||
-    !isSupplierSort(sort)
+    !isSupplierSort(sort) ||
+    typeof conceptId !== 'string' ||
+    (conceptId !== '' && conceptId !== 'none' && !isUuid(conceptId))
   ) {
     throw invalidRequest();
   }
-  return { q, sort };
+  return { q, sort, conceptId };
 }
 
 @Controller('suppliers')

@@ -5,7 +5,10 @@ import { ADVISORY_LOCKS } from '../common/advisory-locks.js';
 import { toDbDate } from '../common/dates.js';
 import { conflict } from '../common/field-errors.js';
 import { Money } from '../common/money.js';
-import { uniqueViolationIndex } from '../common/unique-violation.js';
+import {
+  foreignKeyViolationConstraint,
+  uniqueViolationIndex,
+} from '../common/unique-violation.js';
 import { isUuid } from '../common/uuid.js';
 import { normalizeNumber } from '../documents/document-number.js';
 import { resolveDueDate } from '../documents/due-date.js';
@@ -24,6 +27,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { SupplierFields } from './supplier-input.js';
 
 const CUIT_INDEX = 'suppliers_cuit_key';
+const CONCEPT_FK = 'suppliers_concept_id_fkey';
 const NUMBER_INDEX = 'documents_number_unique';
 
 export interface TermPreviewDocument {
@@ -77,8 +81,9 @@ export class SuppliersService {
     input: SupplierFields,
     user: SessionUser,
   ): Promise<{ id: string }> {
-    return this.mapCuitTaken(() =>
+    return this.mapConstraintErrors(() =>
       this.prisma.$transaction(async (tx) => {
+        await this.assertConceptExists(tx, input.conceptId);
         const { id } = await tx.supplier.create({
           data: input,
           select: { id: true },
@@ -104,10 +109,11 @@ export class SuppliersService {
     user: SessionUser,
   ): Promise<void> {
     if (!isUuid(id)) throw new NotFoundException();
-    await this.mapCuitTaken(() =>
+    await this.mapConstraintErrors(() =>
       this.prisma.$transaction(async (tx) => {
         const before = await this.audit.snapshot(tx, 'suppliers', id);
         if (before === null) throw new NotFoundException();
+        await this.assertConceptExists(tx, input.conceptId);
         await tx.supplier.update({ where: { id }, data: input });
         const after = await this.audit.snapshot(tx, 'suppliers', id);
         await this.audit.record(tx, {
@@ -399,12 +405,29 @@ export class SuppliersService {
     };
   }
 
-  private async mapCuitTaken<T>(write: () => Promise<T>): Promise<T> {
+  private async assertConceptExists(
+    tx: Prisma.TransactionClient,
+    conceptId: string | null,
+  ): Promise<void> {
+    if (conceptId === null) return;
+    const concept = await tx.concept.findUnique({
+      where: { id: conceptId },
+      select: { id: true },
+    });
+    if (concept === null) {
+      throw conflict([{ field: 'conceptId', code: 'concept_not_found' }]);
+    }
+  }
+
+  private async mapConstraintErrors<T>(write: () => Promise<T>): Promise<T> {
     try {
       return await write();
     } catch (error) {
       if (uniqueViolationIndex(error) === CUIT_INDEX) {
         throw conflict([{ field: 'cuit', code: 'cuit_taken' }]);
+      }
+      if (foreignKeyViolationConstraint(error) === CONCEPT_FK) {
+        throw conflict([{ field: 'conceptId', code: 'concept_not_found' }]);
       }
       throw error;
     }
