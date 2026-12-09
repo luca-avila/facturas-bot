@@ -1,16 +1,30 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { listSuppliers, type ApiResult, type SupplierList, type SupplierListRow, type SupplierSort } from '../accounts-api'
+import {
+  listConcepts,
+  listSuppliers,
+  type ApiResult,
+  type ConceptRow,
+  type SupplierList,
+  type SupplierListRow,
+  type SupplierSort,
+} from '../accounts-api'
 import { errorBanner, formatCredit, formatMoney } from '../format'
 import { publishErrorCount } from '../error-count'
-import { IconPlus, IconSearch } from '../Icons'
+import { IconPlus, IconSearch, IconTag } from '../Icons'
 import { SUPPLIER_SORT_LABELS } from '../labels'
 import { rememberResumenSearch } from './resumen-search'
 
 const SORTS = Object.keys(SUPPLIER_SORT_LABELS) as SupplierSort[]
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function readSort(value: string | null): SupplierSort {
   return SORTS.find((sort) => sort === value) ?? 'overdue'
+}
+
+function readConceptFilter(value: string | null): string {
+  if (value === null) return ''
+  return value === 'none' || UUID.test(value) ? value : ''
 }
 
 function isSettled(row: SupplierListRow): boolean {
@@ -34,18 +48,30 @@ function Resumen() {
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const sort = readSort(params.get('orden'))
+  const concepto = readConceptFilter(params.get('concepto'))
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
-  const key = `${q}\n${sort}\n${attempt}`
+  const [concepts, setConcepts] = useState<ConceptRow[]>([])
+  const key = `${q}\n${sort}\n${concepto}\n${attempt}`
 
   useEffect(() => {
     rememberResumenSearch(params.toString())
   }, [params])
 
   useEffect(() => {
+    let current = true
+    void listConcepts().then((result) => {
+      if (current && result.ok) setConcepts(result.value.concepts)
+    })
+    return () => {
+      current = false
+    }
+  }, [])
+
+  useEffect(() => {
     // Only the latest response is applied.
     let current = true
-    void listSuppliers({ q, sort }).then((result) => {
+    void listSuppliers({ q, sort, conceptId: concepto }).then((result) => {
       if (!current) return
       setLoaded({ key, result })
       if (result.ok) publishErrorCount(result.value.errors.count)
@@ -53,15 +79,17 @@ function Resumen() {
     return () => {
       current = false
     }
-  }, [q, sort, key])
+  }, [q, sort, concepto, key])
 
   // From the latest params, so a quick second change doesn't undo the first.
-  function update(next: { q?: string; orden?: SupplierSort }) {
+  function update(next: { q?: string; orden?: SupplierSort; concepto?: string }) {
     setParams(
       (prev) => {
         const search = new URLSearchParams()
         const nextQ = next.q ?? prev.get('q') ?? ''
+        const nextConcepto = next.concepto ?? readConceptFilter(prev.get('concepto'))
         if (nextQ !== '') search.set('q', nextQ)
+        if (nextConcepto !== '') search.set('concepto', nextConcepto)
         search.set('orden', next.orden ?? readSort(prev.get('orden')))
         return search
       },
@@ -70,15 +98,22 @@ function Resumen() {
   }
 
   const result = loaded?.key === key ? loaded.result : null
+  const hasFilters = q.trim() !== '' || concepto !== ''
 
   return (
     <section className="screen">
       <div className="page-header">
         <h1>Resumen</h1>
-        <Link className="button compact" to="/proveedores/nuevo">
-          <IconPlus size={16} />
-          <span>Proveedor nuevo</span>
-        </Link>
+        <div className="page-header-actions">
+          <Link className="button secondary compact" to="/conceptos">
+            <IconTag size={16} />
+            <span>Conceptos</span>
+          </Link>
+          <Link className="button compact" to="/proveedores/nuevo">
+            <IconPlus size={16} />
+            <span>Proveedor nuevo</span>
+          </Link>
+        </div>
       </div>
 
       {result?.ok && result.value.errors.count > 0 && <ErrorCallout summary={result.value.errors} />}
@@ -92,12 +127,25 @@ function Resumen() {
           </span>
           <input
             type="search"
-            placeholder="Buscar proveedor"
-            aria-label="Buscar proveedor"
+            placeholder="Buscar proveedor o concepto"
+            aria-label="Buscar proveedor o concepto"
             value={q}
             onChange={(event) => update({ q: event.target.value })}
           />
         </div>
+        <select
+          aria-label="Concepto"
+          value={concepto}
+          onChange={(event) => update({ concepto: readConceptFilter(event.target.value) })}
+        >
+          <option value="">Todos los conceptos</option>
+          <option value="none">Sin concepto</option>
+          {concepts.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+            </option>
+          ))}
+        </select>
         <select aria-label="Ordenar" value={sort} onChange={(event) => update({ orden: readSort(event.target.value) })}>
           {SORTS.map((option) => (
             <option key={option} value={option}>
@@ -131,7 +179,7 @@ function Resumen() {
 
       {result?.ok && result.value.suppliers.length === 0 && (
         <div className="empty-card">
-          {q.trim() === '' ? (
+          {!hasFilters ? (
             <>
               <p className="empty-title">Todavía no hay proveedores.</p>
               <p className="muted">Agregá el primero o subí una factura para empezar.</p>
@@ -139,10 +187,22 @@ function Resumen() {
                 + Proveedor nuevo
               </Link>
             </>
+          ) : concepto !== '' ? (
+            <>
+              <p className="empty-title">No hay proveedores que coincidan con el filtro.</p>
+              <p className="muted">Probá eligiendo otro concepto o limpiando la búsqueda.</p>
+              <button
+                type="button"
+                className="secondary compact-btn"
+                onClick={() => update({ q: '', concepto: '' })}
+              >
+                Limpiar filtros
+              </button>
+            </>
           ) : (
             <>
               <p className="empty-title">No hay proveedores que coincidan con “{q}”.</p>
-              <p className="muted">Buscá por el nombre que usan ustedes o por la razón social.</p>
+              <p className="muted">Buscá por el nombre que usan ustedes, la razón social o el concepto.</p>
             </>
           )}
         </div>
@@ -166,6 +226,7 @@ function Resumen() {
                     <span className="row-main">
                       <span className="resumen-name-wrap">
                         <span className="row-title">{row.name}</span>
+                        {row.concept !== null && <span className="badge concept">{row.concept.name}</span>}
                         {settled && <span className="badge paid">Al día</span>}
                       </span>
                       <span className="row-amount resumen-mobile-only">{formatMoney(row.balance)}</span>

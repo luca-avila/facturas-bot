@@ -4,14 +4,14 @@ import type { SupplierAccount } from '../accounts-api'
 import Proveedor from './Proveedor'
 import { ok, renderAt, stubApi } from './screen-test'
 
-function supplierAccount(): SupplierAccount {
+function supplierAccount(concept: SupplierAccount['concept'] = null): SupplierAccount {
   return {
     id: 'sup-1',
     name: 'Panadería Sol',
     legalName: null,
     cuit: '30000000015',
     paymentTermDays: 30,
-    concept: null,
+    concept,
     notes: null,
     notDue: '10000.00',
     overdue: '5000.00',
@@ -132,5 +132,22 @@ describe('Proveedor', () => {
     expect(await screen.findByText('Factura A 0001-00000003')).toBeDefined()
     expect(screen.getByText('Nota de crédito A 0001-00000005')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Descartar' })).toBeNull()
+  })
+
+  it('renders the assigned concept or Sin concepto fallback with an edit link', async () => {
+    let assigned: SupplierAccount['concept'] = { id: 'c-1', name: 'Panificados' }
+    stubApi({
+      'GET /api/suppliers/sup-1': () => ok(supplierAccount(assigned)),
+    })
+
+    const first = renderAt(<Proveedor />, '/proveedores/:id', '/proveedores/sup-1')
+    expect(await screen.findByText('Panificados')).toBeDefined()
+    expect(screen.queryByText(/Sin concepto/)).toBeNull()
+    first.unmount()
+
+    assigned = null
+    renderAt(<Proveedor />, '/proveedores/:id', '/proveedores/sup-1')
+    expect(await screen.findByText(/Sin concepto/)).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Asignar' }).getAttribute('href')).toBe('/proveedores/sup-1/editar')
   })
 })

@@ -109,4 +109,29 @@ describe('Shell error badge sync', () => {
       }
     })
   })
+
+  it('links to /conceptos from the sidebar and mobile account sheet', async () => {
+    stubApi({
+      'GET /api/error-documents': () => ok({ summary: { count: 0, amount: '0.00', supplierName: null }, documents: [] }),
+      'GET /api/concepts': () => ok({ concepts: [{ id: 'c-1', name: 'Bebidas', supplierCount: 0 }] }),
+      'GET /api/suppliers': () => ok(supplierList([])),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Shell user={{ name: 'Ana', email: 'ana@example.com' }} onSignOut={() => {}} />
+      </MemoryRouter>,
+    )
+
+    const sidebarLink = screen.getAllByRole('link', { name: 'Conceptos' })[0]
+    expect(sidebarLink.getAttribute('href')).toBe('/conceptos')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cuenta de Ana' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Tu cuenta' })
+    expect(sheet.querySelector('a[href="/conceptos"]')).not.toBeNull()
+
+    fireEvent.click(sidebarLink)
+    expect(await screen.findByRole('heading', { name: 'Conceptos' })).toBeDefined()
+    expect(await screen.findByText('Bebidas')).toBeDefined()
+  })
 })
