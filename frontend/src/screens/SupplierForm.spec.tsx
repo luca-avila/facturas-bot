@@ -112,4 +112,37 @@ describe('SupplierForm', () => {
     await waitFor(() => expect(updated).toHaveLength(1))
     expect(updated[0].conceptId).toBeNull()
   })
+
+  it('ignores repeated Enter presses in the inline concept input while creation is in flight', async () => {
+    let resolveCreate!: (res: Response) => void
+    let postCalls = 0
+    const fetch = stubApi({
+      'GET /api/concepts': () => ok({ concepts: [] }),
+    })
+    fetch.mockImplementation((url: string, init?: RequestInit) => {
+      const path = new URL(url, 'http://localhost').pathname
+      if (path === '/api/concepts' && init?.method === 'POST') {
+        postCalls += 1
+        return new Promise<Response>((resolve) => {
+          resolveCreate = resolve
+        })
+      }
+      return Promise.resolve(Response.json({ concepts: [] }, { status: 200 }))
+    })
+
+    renderAt(<SupplierForm />, '/proveedores/nuevo', '/proveedores/nuevo')
+
+    fireEvent.click(await screen.findByRole('button', { name: '+ Nuevo concepto' }))
+    const input = screen.getByLabelText('Nombre del concepto')
+    fireEvent.change(input, { target: { value: 'Lácteos' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(postCalls).toBe(1)
+
+    resolveCreate(Response.json({ id: CONCEPT_NEW, name: 'Lácteos' }, { status: 201 }))
+    await waitFor(() => {
+      expect((screen.getByLabelText('Concepto') as HTMLSelectElement).value).toBe(CONCEPT_NEW)
+    })
+  })
 })

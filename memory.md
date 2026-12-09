@@ -13,3 +13,4 @@ Format: `- YYYY-MM-DD | rule or category | what was wrong`
 - 2026-11-26 | security | deploy/smoke.sh echoed the password when read from an interactive terminal and passed the login JSON body in curl argv instead of stdin
 - 2026-11-26 | logic | deploy/init-cert.sh did not pass --force-renewal when replacing a prior --staging certificate, so switching from staging to production silently kept the untrusted staging cert
 - 2026-12-08 | logic | PdfCanvasPage in Documento did not cancel in-flight pdf.js renders on unmount/StrictMode remount, causing concurrent render() calls on the same canvas to fail, and PdfPages continued into pdf-viewer dynamic import after an aborted fetch
+- 2026-12-09 | ui | SupplierForm inline concept input handled Enter via onKeyDown without an in-flight guard, allowing repeated Enter presses to send duplicate POST /api/concepts requests

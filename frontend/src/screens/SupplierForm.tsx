@@ -142,6 +142,7 @@ function SupplierForm() {
       : concepts
 
   async function handleCreateConcept() {
+    if (creatingConcept) return
     if (newConceptName.trim() === '') {
       setNewConceptError(localError('name', 'name_required').name ?? null)
       return
