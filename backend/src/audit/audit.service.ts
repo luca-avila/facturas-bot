@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 
 export type AuditEntity =
-  'suppliers' | 'documents' | 'payments' | 'applications';
+  'suppliers' | 'concepts' | 'documents' | 'payments' | 'applications';
 export type AuditAction = 'create' | 'update' | 'delete';
 
 /**
@@ -25,6 +25,7 @@ export interface AuditEntry {
 /** Fixed table identifiers. A table name never comes from input. */
 const TABLES: Record<AuditEntity, Prisma.Sql> = {
   suppliers: Prisma.sql`suppliers`,
+  concepts: Prisma.sql`concepts`,
   documents: Prisma.sql`documents`,
   payments: Prisma.sql`payments`,
   applications: Prisma.sql`applications`,
