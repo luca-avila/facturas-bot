@@ -22,6 +22,7 @@ import { documentTitle, formatDate, formatDecimal, formatMoney } from '../format
 import { invalidateErrorCount } from '../error-count'
 import { IconArrowLeft, IconLock } from '../Icons'
 import { ACCEPT_ISSUE_LABELS, DOCUMENT_TYPE_LABELS, ISSUE_MESSAGES, REVIEW_STATUS_LABELS } from '../labels'
+import type { LoadedPdf } from '../pdf-viewer'
 import { useMediaQuery } from '../use-media-query'
 import {
   allowedTypesForSource,
@@ -231,6 +232,8 @@ function DocumentoView({ id }: { id: string }) {
   const locked = isAppliedLocked(doc)
   const title = heading(doc)
   const count = doc.images.length
+  const pageCount = doc.images.reduce((sum, img) => sum + (img.pageCount ?? 1), 0)
+  const isPdf = doc.images[0]?.mimeType === 'application/pdf'
   const by = doc.source === 'upload' ? 'Subido por' : 'Cargado por'
   const tabbed = count > 0 && !processing
   const showExtractionFailedCard = isPureExtractionFailure(doc) && !manualMode
@@ -605,11 +608,17 @@ function DocumentoView({ id }: { id: string }) {
             <div className="document-photo-card">
               <div className="document-photo-header">
                 <span>
-                  <strong>Comprobante</strong> ({count} {count === 1 ? 'página' : 'páginas'})
+                  <strong>Comprobante</strong> ({pageCount} {pageCount === 1 ? 'página' : 'páginas'})
                 </span>
-                <span>Clic para ampliar</span>
+                {isPdf ? (
+                  <a href={imageUrl(doc.images[0].id)} download={`comprobante-${doc.id}.pdf`}>
+                    Descargar PDF
+                  </a>
+                ) : (
+                  <span>Clic para ampliar</span>
+                )}
               </div>
-              <Pages doc={doc} />
+              <Pages doc={doc} showDownload={false} />
             </div>
           </aside>
           <div className="document-data-pane">{datosForm}</div>
@@ -636,7 +645,7 @@ function DocumentoView({ id }: { id: string }) {
                 className={tab === 'foto' ? 'tab selected' : 'tab'}
                 onClick={() => setTab('foto')}
               >
-                Foto ({count})
+                {isPdf ? `PDF (${pageCount})` : `Foto (${pageCount})`}
               </button>
             </div>
           )}
@@ -683,7 +692,12 @@ function DocumentoView({ id }: { id: string }) {
   )
 }
 
-function Pages({ doc }: { doc: DocumentDetail }) {
+function Pages({ doc, showDownload = true }: { doc: DocumentDetail; showDownload?: boolean }) {
+  const first = doc.images[0]
+  if (first?.mimeType === 'application/pdf') {
+    const pageCount = doc.images.reduce((sum, img) => sum + (img.pageCount ?? 1), 0)
+    return <PdfPages key={first.id} docId={doc.id} image={first} pageCount={pageCount} showDownload={showDownload} />
+  }
   const count = doc.images.length
   return (
     <div className="document-pages">
@@ -698,6 +712,122 @@ function Pages({ doc }: { doc: DocumentDetail }) {
         </figure>
       ))}
     </div>
+  )
+}
+
+function PdfPages({
+  docId,
+  image,
+  pageCount,
+  showDownload,
+}: {
+  docId: string
+  image: DocumentDetail['images'][number]
+  pageCount: number
+  showDownload: boolean
+}) {
+  const [state, setState] = useState<
+    { status: 'loading' } | { status: 'error' } | { status: 'ready'; pdf: LoadedPdf; pages: number[] }
+  >({ status: 'loading' })
+  const pdfRef = useRef<LoadedPdf | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+
+    void (async () => {
+      const response = await fetch(imageUrl(image.id), { signal: controller.signal })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const bytes = await response.arrayBuffer()
+      if (!active || controller.signal.aborted) return
+      const { loadPdf } = await import('../pdf-viewer')
+      if (!active || controller.signal.aborted) return
+      const loaded = await loadPdf(bytes)
+      if (!active || controller.signal.aborted) {
+        await loaded.destroy()
+        return
+      }
+      pdfRef.current = loaded
+      setState({
+        status: 'ready',
+        pdf: loaded,
+        pages: Array.from({ length: loaded.pageCount }, (_, i) => i + 1),
+      })
+    })().catch((err: unknown) => {
+      if (!active || controller.signal.aborted) return
+      void err
+      setState({ status: 'error' })
+    })
+
+    return () => {
+      active = false
+      controller.abort()
+      const loaded = pdfRef.current
+      pdfRef.current = null
+      if (loaded !== null) void loaded.destroy()
+    }
+  }, [image.id])
+
+  const count = state.status === 'ready' ? state.pages.length : pageCount
+  return (
+    <div className="document-pdf">
+      {showDownload && (
+        <div className="document-pdf-actions">
+          <a className="button secondary compact" href={imageUrl(image.id)} download={`comprobante-${docId}.pdf`}>
+            Descargar PDF
+          </a>
+        </div>
+      )}
+      {state.status === 'loading' && <p className="muted">Cargando PDF…</p>}
+      {state.status === 'error' && (
+        <p className="muted">No pudimos mostrar el PDF acá. Podés descargarlo para verlo.</p>
+      )}
+      {state.status === 'ready' && (
+        <div className="document-pages">
+          {state.pages.map((pageNumber) => (
+            <PdfCanvasPage key={`${image.id}-${pageNumber}`} pdf={state.pdf} pageNumber={pageNumber} totalPages={count} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PdfCanvasPage({
+  pdf,
+  pageNumber,
+  totalPages,
+}: {
+  pdf: LoadedPdf
+  pageNumber: number
+  totalPages: number
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [renderError, setRenderError] = useState(false)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (canvas === null) return
+    const controller = new AbortController()
+    void pdf.renderPage(pageNumber, canvas, controller.signal).catch(() => {
+      if (!controller.signal.aborted) setRenderError(true)
+    })
+    return () => {
+      controller.abort()
+    }
+  }, [pdf, pageNumber])
+
+  return (
+    <figure className="document-page">
+      {renderError ? (
+        <p className="muted">No pudimos mostrar la página {pageNumber}.</p>
+      ) : (
+        <canvas ref={canvasRef} aria-label={`Página ${pageNumber} de ${totalPages}`} />
+      )}
+      <figcaption className="muted">
+        pág. {pageNumber} de {totalPages}
+      </figcaption>
+    </figure>
   )
 }
 

@@ -133,8 +133,9 @@ model DocumentImage {
   position   Int
   storageKey String   @unique @map("storage_key")
   mimeType   String   @map("mime_type")
-  width      Int
-  height     Int
+  width      Int?
+  height     Int?
+  pageCount  Int?     @map("page_count")
   sizeBytes  Int      @map("size_bytes")
   sha256     String   @db.Char(64)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

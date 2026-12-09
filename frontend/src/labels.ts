@@ -104,9 +104,13 @@ export const FIELD_ERROR_MESSAGES: Record<FieldErrorCode, string> = {
   remaining_changed: 'Lo que falta pagar cambió mientras tanto. Volvé a abrir el documento.',
   document_has_applications:
     'Tiene pagos o créditos aplicados: no se puede descartar, cambiar el proveedor ni el tipo, ni bajar el total por debajo de lo aplicado.',
-  photo_type_invalid: 'Este formato no se puede subir. Sacá la foto desde la app o elegí JPG/PNG.',
+  photo_type_invalid: 'Este formato no se puede subir. Sacá la foto desde la app o elegí JPG, PNG o PDF.',
   photo_repeated: 'Esta foto ya está en otra página de este documento.',
   photo_in_other_document: 'Esta foto ya está en otro documento.',
+  pdf_encrypted: 'Este PDF tiene contraseña. Subí una copia sin contraseña.',
+  pdf_too_many_pages: 'El PDF tiene más de 10 páginas. Subí un archivo de hasta 10 páginas.',
+  pdf_invalid: 'No se pudo leer este PDF. Probá con otro archivo.',
+  upload_mixed_types: 'No se pueden mezclar fotos y PDF en un mismo documento.',
 }
 
 /** Why a document is in Error, in plain Spanish. */
@@ -141,10 +145,15 @@ export const UPLOAD_SCOPE_LABELS: Record<UploadScope, string> = {
 /** A photo the browser couldn't compress and the backend wouldn't take as is. */
 export function photoFormatMessage(format: string | null): string {
   const named = format === null ? '' : ` (${format})`
-  return `Este formato no se puede subir${named}. Sacá la foto desde la app o elegí JPG/PNG.`
+  return `Este formato no se puede subir${named}. Sacá la foto desde la app o elegí JPG, PNG o PDF.`
 }
 
 export const PHOTO_TOO_LARGE_MESSAGE = 'La imagen es demasiado grande.'
+export const PDF_TOO_LARGE_MESSAGE = 'El PDF pesa más de 20 MB.'
+export const PDF_ENCRYPTED_MESSAGE = FIELD_ERROR_MESSAGES.pdf_encrypted
+export const PDF_TOO_MANY_PAGES_MESSAGE = FIELD_ERROR_MESSAGES.pdf_too_many_pages
+export const PDF_INVALID_MESSAGE = FIELD_ERROR_MESSAGES.pdf_invalid
+export const UPLOAD_MIXED_TYPES_MESSAGE = FIELD_ERROR_MESSAGES.upload_mixed_types
 export const UPLOAD_FAILED_MESSAGE = 'No se pudo subir. Volvé a intentar.'
 
 export const REJECTED_WITHOUT_FIELDS_MESSAGE = 'No se pudo guardar. Revisá los datos y volvé a intentar.'

@@ -162,3 +162,61 @@ export function gif(): Buffer {
   size.writeUInt16LE(16, 2);
   return Buffer.concat([Buffer.from('GIF89a'), size, randomBytes(16)]);
 }
+
+function assemblePdf(objects: string[], trailerExtra = ''): Buffer {
+  let body = `%PDF-1.4\n% ${randomBytes(16).toString('hex')}\n`;
+  const offsets = [0];
+  for (const obj of objects) {
+    offsets.push(body.length);
+    body += obj;
+  }
+  const xrefOffset = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) {
+    body += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R${trailerExtra} >>\n`;
+  body += `startxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(body, 'ascii');
+}
+
+function pdfObjects(pages: number): string[] {
+  const pageIds = Array.from({ length: pages }, (_, i) => 3 + i);
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    `2 0 obj\n<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages} >>\nendobj\n`,
+  ];
+  for (const id of pageIds) {
+    objects.push(
+      `${id} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>\nendobj\n`,
+    );
+  }
+  return objects;
+}
+
+export function pdf({
+  pages = 1,
+  size,
+}: { pages?: number; size?: number } = {}): Buffer {
+  const bytes = assemblePdf(pdfObjects(pages));
+  if (size === undefined) return bytes;
+  if (size < bytes.length) {
+    throw new Error(`A PDF can't be under ${bytes.length} bytes.`);
+  }
+  return Buffer.concat([bytes, Buffer.alloc(size - bytes.length, 0x20)]);
+}
+
+export function encryptedPdf(): Buffer {
+  const objects = [
+    ...pdfObjects(1),
+    '4 0 obj\n<< /Filter /Standard /V 1 /R 2 /O (00000000000000000000000000000000) /U (00000000000000000000000000000000) /P -4 >>\nendobj\n',
+  ];
+  return assemblePdf(objects, ' /Encrypt 4 0 R');
+}
+
+export function corruptPdf(): Buffer {
+  return Buffer.from(
+    `%PDF-1.4\n% ${randomBytes(16).toString('hex')}\ncorrupt\n`,
+    'ascii',
+  );
+}

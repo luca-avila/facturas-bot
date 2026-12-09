@@ -34,7 +34,7 @@ import {
   PROMPT,
 } from '../src/extraction/prompt.js';
 import { mapExtraction } from '../src/extraction/extraction-mapping.js';
-import { inspectPhoto } from '../src/uploads/photo.js';
+import { inspectPdf, inspectPhoto } from '../src/uploads/photo.js';
 
 const LEVELS: readonly ExtractionEffort[] = [
   'low',
@@ -436,18 +436,26 @@ async function main(): Promise<number> {
   }
 
   const files = readdirSync(samplesDir)
-    .filter((file) => file.endsWith('.jpeg'))
+    .filter((file) => /\.(jpeg|jpg|png|webp|pdf)$/i.test(file))
     .sort();
   const labels = JSON.parse(
     readFileSync(path.join(samplesDir, 'labels.json'), 'utf8'),
   ) as Record<string, Label>;
-  const samples = files.map((file) => {
-    const bytes = readFileSync(path.join(samplesDir, file));
-    const photo = inspectPhoto(bytes);
-    if (photo === null) throw new Error(`${file} isn't a JPEG, PNG or WebP.`);
-    const page: PageImage = { mimeType: photo.mimeType, bytes };
-    return { file, page };
-  });
+  const samples = await Promise.all(
+    files.map(async (file) => {
+      const bytes = readFileSync(path.join(samplesDir, file));
+      if (file.toLowerCase().endsWith('.pdf')) {
+        const pdf = await inspectPdf(bytes);
+        if (!pdf.ok) throw new Error(`${file} isn't a valid PDF (${pdf.reason}).`);
+        const page: PageImage = { mimeType: pdf.file.mimeType, bytes };
+        return { file, page };
+      }
+      const photo = inspectPhoto(bytes);
+      if (photo === null) throw new Error(`${file} isn't a JPEG, PNG or WebP.`);
+      const page: PageImage = { mimeType: photo.mimeType, bytes };
+      return { file, page };
+    }),
+  );
 
   const client = createAnthropicClient({ apiKey, fetch: globalThis.fetch });
   const call = new ExtractionCall(client, model);

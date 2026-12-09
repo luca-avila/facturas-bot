@@ -2,19 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
-import type { Photo } from './photo.js';
+import type { PdfFile, Photo } from './photo.js';
 import { UploadsConfig } from './uploads.config.js';
 
 /**
  * The only code that touches `UPLOAD_DIR`. Paths are built only from a
  * `storage_key` this class generated, which a `CHECK` limits to
- * `<uuid>.<jpg|png|webp>`. Bytes are written as they arrive (E5).
+ * `<uuid>.<jpg|png|webp|pdf>`. Bytes are written as they arrive (E5).
  */
 @Injectable()
 export class ImageStore {
   constructor(private readonly config: UploadsConfig) {}
 
-  newKey(extension: Photo['extension']): string {
+  newKey(extension: Photo['extension'] | PdfFile['extension']): string {
     return `${randomUUID()}.${extension}`;
   }
 

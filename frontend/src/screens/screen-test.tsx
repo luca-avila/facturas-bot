@@ -15,6 +15,7 @@ import type {
 export interface Reply {
   status: number
   body?: unknown
+  bytes?: Uint8Array<ArrayBuffer>
 }
 
 /** Answers one request, given its parsed JSON body. */
@@ -43,9 +44,11 @@ export function stubApi(routes: Record<string, Handler>) {
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
     const reply = handler(body)
     return Promise.resolve(
-      reply.body === undefined
-        ? new Response(null, { status: reply.status })
-        : Response.json(reply.body, { status: reply.status }),
+      reply.bytes !== undefined
+        ? new Response(reply.bytes, { status: reply.status })
+        : reply.body === undefined
+          ? new Response(null, { status: reply.status })
+          : Response.json(reply.body, { status: reply.status }),
     )
   })
   vi.stubGlobal('fetch', fetch)

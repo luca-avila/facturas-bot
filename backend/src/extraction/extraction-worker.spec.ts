@@ -1,10 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { invoiceOutput } from '../../test/extraction-outputs.js';
 import { ExtractionHarness } from '../../test/extraction-harness.js';
+import { FakeLlm } from '../../test/fake-llm.js';
+import { pdf } from '../../test/photos.js';
 import { EXTRACTION_WORKER_CUITS } from '../../test/test-cuits.js';
 import { now } from '../common/clock.js';
-import { MAX_IMAGE_BYTES_PER_CALL } from './extraction-worker.js';
-import { PROMPT_VERSION } from './prompt.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import type { ImageStore } from '../uploads/image-store.js';
+import { createAnthropicClient } from './anthropic-client.js';
+import { ExtractionCall } from './extraction-call.js';
+import { ExtractionConfig } from './extraction-config.js';
+import {
+  ExtractionWorker,
+  MAX_IMAGE_BYTES_PER_CALL,
+} from './extraction-worker.js';
+import type { ExtractionWriter } from './extraction-writer.js';
+import { PROMPT, PROMPT_VERSION } from './prompt.js';
 
 const NOW = '2026-11-24T15:00:00.000Z';
 const SECOND = 1000;
@@ -380,5 +391,121 @@ describe('ExtractionWorker: claiming, leases and retries', () => {
     expect(doc).toMatchObject({ review_status: 'processing', issues: [] });
     expect(await h.lines(id)).toEqual([]);
     expect(await h.workerEntries(id)).toEqual([]);
+  });
+
+  it('extracts a stored PDF using a document block and records prompt_version 2', async () => {
+    expect(PROMPT_VERSION).toBe('2');
+    await knownSupplier();
+    const bytes = pdf({ pages: 3 });
+    const id = await h.uploadPdf(bytes);
+    h.fake.reply(output());
+
+    await expect(h.runOnce(id)).resolves.toBe(true);
+
+    expect(h.fake.requests).toHaveLength(1);
+    expect(h.fake.requests[0].body.messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'document',
+            source: {
+              type: 'base64',
+              media_type: 'application/pdf',
+              data: bytes.toString('base64'),
+            },
+          },
+          { type: 'text', text: PROMPT },
+        ],
+      },
+    ]);
+    expect(await h.job(id)).toMatchObject({
+      status: 'succeeded',
+      prompt_version: '2',
+    });
+    expect(await h.document(id)).toMatchObject({
+      review_status: 'unreviewed',
+      total: '50000.00',
+    });
+    expect(await h.lines(id)).toHaveLength(2);
+    expect(await h.taxes(id)).toHaveLength(1);
+  });
+
+  it('ends a PDF exceeding MAX_IMAGE_BYTES_PER_CALL without calling Anthropic', async () => {
+    const id = await h.uploadPdf(pdf());
+    await h.prisma.$executeRaw`
+      UPDATE document_images SET size_bytes = ${MAX_IMAGE_BYTES_PER_CALL + 1}
+      WHERE document_id = ${id}::uuid`;
+
+    await expect(h.runOnce(id)).resolves.toBe(true);
+    expect(h.fake.requests).toHaveLength(0);
+    expect(await h.job(id)).toMatchObject({ status: 'failed' });
+    expect(await h.document(id)).toMatchObject({
+      review_status: 'error',
+      issues: [{ code: 'extraction_failed' }],
+    });
+  });
+
+  it('fails an attempt when a stored page has an unknown mime_type', async () => {
+    const fakeLlm = new FakeLlm();
+    const updates: unknown[] = [];
+    let txCall = 0;
+    const tx = {
+      $queryRaw: () => {
+        txCall++;
+        if (txCall === 1) {
+          return Promise.resolve([
+            { id: 'job-1', document_id: 'doc-1', status: 'queued', attempts: 0 },
+          ]);
+        }
+        if (txCall === 2) return Promise.resolve([{ writable: true }]);
+        return Promise.resolve([
+          {
+            storage_key: 'bad.heic',
+            mime_type: 'image/heic',
+            size_bytes: 100,
+          },
+        ]);
+      },
+      extractionJob: {
+        update: (args: unknown) => {
+          updates.push(args);
+          return Promise.resolve({});
+        },
+      },
+    };
+    const fakePrisma = {
+      $transaction: <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
+    } as unknown as PrismaService;
+    const fakeWriter = {
+      holdsFence: () => Promise.resolve(true),
+      fail: () => Promise.resolve(),
+      write: () => Promise.resolve({ kind: 'written', reviewStatus: 'unreviewed' }),
+    } as unknown as ExtractionWriter;
+    const fakeStore = {
+      read: () => Promise.reject(new Error('should not read unknown mime')),
+    } as unknown as ImageStore;
+
+    const worker = new ExtractionWorker(
+      fakePrisma,
+      new ExtractionConfig(),
+      fakeStore,
+      new ExtractionCall(
+        createAnthropicClient({ apiKey: 'test-key', fetch: fakeLlm.fetch }),
+        'claude-haiku-5-5',
+      ),
+      fakeWriter,
+    );
+
+    await expect(worker.runOnce()).resolves.toBe(true);
+    expect(fakeLlm.requests).toHaveLength(0);
+    expect(updates).toHaveLength(2);
+    expect(updates[1]).toMatchObject({
+      where: { id: 'job-1' },
+      data: {
+        status: 'queued',
+        lastError: expect.stringMatching(/unknown type image\/heic/) as unknown,
+      },
+    });
   });
 });

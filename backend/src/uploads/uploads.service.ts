@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  PayloadTooLargeException,
+} from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import type { SessionUser } from '../auth/session.js';
 import { ADVISORY_LOCKS } from '../common/advisory-locks.js';
@@ -7,6 +11,7 @@ import { addDays } from '../common/dates.js';
 import {
   conflict,
   type FieldError,
+  type FieldErrorCode,
   invalidRequest,
 } from '../common/field-errors.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -14,7 +19,15 @@ import type { DocumentType, ReviewStatus } from '../generated/prisma/client.js';
 import { isUuid } from '../common/uuid.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ImageStore } from './image-store.js';
-import { inspectPhoto, type Photo } from './photo.js';
+import {
+  inspectPdf,
+  inspectPhoto,
+  isPdfMagic,
+  MAX_PDF_BYTES,
+  MAX_PHOTO_BYTES,
+  type PdfFile,
+  type Photo,
+} from './photo.js';
 import type { UploadList, UploadScope } from './uploads.types.js';
 
 /** Today and the six days before, in Buenos Aires. */
@@ -32,11 +45,9 @@ export interface UploadResult {
   alreadyUploaded: boolean;
 }
 
-interface PagePhoto {
-  photo: Photo;
-  /** `file.buffer` itself: the bytes hashed are the bytes written (E5). */
-  bytes: Buffer;
-}
+type PageFile =
+  | { kind: 'photo'; file: Photo; bytes: Buffer }
+  | { kind: 'pdf'; file: PdfFile; bytes: Buffer };
 
 interface UploadListRow {
   id: string;
@@ -78,8 +89,8 @@ export class UploadsService {
     user: SessionUser,
   ): Promise<UploadResult> {
     if (files === undefined || files.length === 0) throw invalidRequest();
-    const pages = inspectPages(files);
-    const hashes = pages.map(({ photo }) => photo.sha256);
+    const pages = await inspectPages(files);
+    const hashes = pages.map(({ file }) => file.sha256);
 
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCKS.uploads})`;
@@ -124,8 +135,8 @@ export class UploadsService {
       }
 
       const keys: string[] = [];
-      for (const { photo, bytes } of pages) {
-        const key = this.store.newKey(photo.extension);
+      for (const { file, bytes } of pages) {
+        const key = this.store.newKey(file.extension);
         await this.store.write(key, bytes);
         keys.push(key);
       }
@@ -136,15 +147,29 @@ export class UploadsService {
           reviewStatus: 'processing',
           createdById: user.id,
           images: {
-            create: pages.map(({ photo }, i) => ({
-              position: i + 1,
-              storageKey: keys[i],
-              mimeType: photo.mimeType,
-              width: photo.width,
-              height: photo.height,
-              sizeBytes: photo.sizeBytes,
-              sha256: photo.sha256,
-            })),
+            create: pages.map((page, i) =>
+              page.kind === 'pdf'
+                ? {
+                    position: i + 1,
+                    storageKey: keys[i],
+                    mimeType: page.file.mimeType,
+                    width: null,
+                    height: null,
+                    pageCount: page.file.pageCount,
+                    sizeBytes: page.file.sizeBytes,
+                    sha256: page.file.sha256,
+                  }
+                : {
+                    position: i + 1,
+                    storageKey: keys[i],
+                    mimeType: page.file.mimeType,
+                    width: page.file.width,
+                    height: page.file.height,
+                    pageCount: null,
+                    sizeBytes: page.file.sizeBytes,
+                    sha256: page.file.sha256,
+                  },
+            ),
           },
           extractionJobs: {
             create: { status: 'queued', attempts: 0, runAfter: now() },
@@ -180,7 +205,7 @@ export class UploadsService {
         : Prisma.empty;
     const rows = await this.prisma.$queryRaw<UploadListRow[]>`
       SELECT d.id, d.review_status,
-             (SELECT count(*)::int FROM document_images i WHERE i.document_id = d.id) AS page_count,
+             COALESCE((SELECT SUM(COALESCE(i.page_count, 1))::int FROM document_images i WHERE i.document_id = d.id), 0) AS page_count,
              to_char(${localCreatedAt}, 'YYYY-MM-DD') AS uploaded_on,
              to_char(${localCreatedAt}, 'HH24:MI') AS uploaded_time,
              ${date}::date - ${localCreatedAt}::date AS days_ago,
@@ -235,13 +260,55 @@ export class UploadsService {
   }
 }
 
+function pdfErrorCode(
+  reason: 'not_pdf' | 'encrypted' | 'invalid' | 'too_many_pages',
+): FieldErrorCode {
+  switch (reason) {
+    case 'encrypted':
+      return 'pdf_encrypted';
+    case 'too_many_pages':
+      return 'pdf_too_many_pages';
+    case 'invalid':
+    case 'not_pdf':
+      return 'pdf_invalid';
+  }
+}
+
 /**
- * Each file read from its bytes, or a 400 with every page error at once. A
- * photo with the same bytes as an earlier valid one is `photo_repeated`.
+ * Each file read from its bytes, or a 413 / 400 with every page error at once.
+ * An upload is either 1 valid PDF or 1..MAX_PAGES unique photos.
  */
-function inspectPages(files: UploadedPhoto[]): PagePhoto[] {
+async function inspectPages(files: UploadedPhoto[]): Promise<PageFile[]> {
+  const pdfFlags = files.map((file) => isPdfMagic(file.buffer));
+  for (const [i, file] of files.entries()) {
+    const maxBytes = pdfFlags[i] ? MAX_PDF_BYTES : MAX_PHOTO_BYTES;
+    if (file.buffer.length > maxBytes) {
+      throw new PayloadTooLargeException();
+    }
+  }
+
+  if (pdfFlags.some(Boolean) && files.length > 1) {
+    const errors: FieldError[] = files.flatMap((_, i) =>
+      pdfFlags[0] ? (i > 0 ? [{ field: `photos.${i}`, code: 'upload_mixed_types' }] : [])
+        : pdfFlags[i]
+          ? [{ field: `photos.${i}`, code: 'upload_mixed_types' }]
+          : [],
+    );
+    throw invalidRequest(errors);
+  }
+
+  if (pdfFlags[0]) {
+    const result = await inspectPdf(files[0].buffer);
+    if (!result.ok) {
+      throw invalidRequest([
+        { field: 'photos.0', code: pdfErrorCode(result.reason) },
+      ]);
+    }
+    return [{ kind: 'pdf', file: result.file, bytes: files[0].buffer }];
+  }
+
   const errors: FieldError[] = [];
-  const pages: PagePhoto[] = [];
+  const pages: PageFile[] = [];
   const seen = new Set<string>();
   files.forEach((file, i) => {
     const photo = inspectPhoto(file.buffer);
@@ -251,7 +318,7 @@ function inspectPages(files: UploadedPhoto[]): PagePhoto[] {
       errors.push({ field: `photos.${i}`, code: 'photo_repeated' });
     } else {
       seen.add(photo.sha256);
-      pages.push({ photo, bytes: file.buffer });
+      pages.push({ kind: 'photo', file: photo, bytes: file.buffer });
     }
   });
   if (errors.length > 0) throw invalidRequest(errors);

@@ -1,15 +1,27 @@
+import { StrictMode } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TermPreview, UpdateDocumentInput } from '../accounts-api'
 import Documento from './Documento'
 import { documentDetail, ok, renderAt, stubApi, supplierList, supplierRow } from './screen-test'
+
+const loadPdfMock = vi.fn()
+
+vi.mock('../pdf-viewer', () => ({
+  inspectPdfInBrowser: vi.fn(),
+  loadPdf: (...args: unknown[]) => loadPdfMock(...args),
+}))
 
 function dueDateField(): HTMLInputElement {
   return screen.getByLabelText('Vencimiento')
 }
 
 describe('Documento', () => {
+  beforeEach(() => {
+    loadPdfMock.mockReset()
+  })
+
   it('asks for a due date after switching to a supplier with no payment term', async () => {
     stubApi({
       'GET /api/documents/doc-1': () =>
@@ -258,7 +270,7 @@ describe('Documento', () => {
           documentDetail({
             id: 'doc-dup',
             reviewStatus: 'error',
-            images: [{ id: 'img-1', position: 1 }],
+            images: [{ id: 'img-1', position: 1, mimeType: 'image/jpeg', pageCount: null }],
             supplier: { id: 'sup-1', name: 'Panadería Sol', paymentTermDays: 30 },
             issues: ['duplicate_suspected'],
             suspectedDuplicate: {
@@ -337,5 +349,141 @@ describe('Documento', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Ver el existente' }))
     expect(await screen.findByText('Revisado')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Confirmar descarte' })).toBeNull()
+  })
+
+  it('renders PDF pages and download link inside the PDF tab', async () => {
+    const renderPage = vi.fn().mockResolvedValue(undefined)
+    const destroy = vi.fn().mockResolvedValue(undefined)
+    loadPdfMock.mockResolvedValue({ pageCount: 3, renderPage, destroy })
+
+    stubApi({
+      'GET /api/documents/doc-pdf': () =>
+        ok(
+          documentDetail({
+            id: 'doc-pdf',
+            images: [{ id: 'img-pdf', position: 1, mimeType: 'application/pdf', pageCount: 3 }],
+          }),
+        ),
+      'GET /api/suppliers': () => ok(supplierList([])),
+      'GET /api/images/img-pdf': () => ({ status: 200, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]) }),
+    })
+
+    renderAt(<Documento />, '/documentos/:id', '/documentos/doc-pdf')
+
+    const pdfTab = await screen.findByRole('tab', { name: 'PDF (3)' })
+    fireEvent.click(pdfTab)
+
+    const download = await screen.findByRole('link', { name: 'Descargar PDF' })
+    expect(download.getAttribute('href')).toBe('/api/images/img-pdf')
+    expect(download.getAttribute('download')).toBe('comprobante-doc-pdf.pdf')
+
+    expect(await screen.findByText('pág. 1 de 3')).toBeDefined()
+    expect(screen.getByText('pág. 2 de 3')).toBeDefined()
+    expect(screen.getByText('pág. 3 de 3')).toBeDefined()
+    expect(document.querySelectorAll('canvas')).toHaveLength(3)
+    expect(renderPage).toHaveBeenCalledTimes(3)
+  })
+
+  it('shows Comprobante (N páginas) and Descargar PDF in desktop split view', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(min-width: 960px)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    )
+    const renderPage = vi.fn().mockResolvedValue(undefined)
+    const destroy = vi.fn().mockResolvedValue(undefined)
+    loadPdfMock.mockResolvedValue({ pageCount: 2, renderPage, destroy })
+
+    stubApi({
+      'GET /api/documents/doc-pdf': () =>
+        ok(
+          documentDetail({
+            id: 'doc-pdf',
+            images: [{ id: 'img-pdf', position: 1, mimeType: 'application/pdf', pageCount: 2 }],
+          }),
+        ),
+      'GET /api/suppliers': () => ok(supplierList([])),
+      'GET /api/images/img-pdf': () => ({ status: 200, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]) }),
+    })
+
+    renderAt(<Documento />, '/documentos/:id', '/documentos/doc-pdf')
+
+    expect(await screen.findByText(/\(2 páginas\)/)).toBeDefined()
+    const download = screen.getByRole('link', { name: 'Descargar PDF' })
+    expect(download.getAttribute('href')).toBe('/api/images/img-pdf')
+    expect(await screen.findByText('pág. 1 de 2')).toBeDefined()
+  })
+
+  it('shows an error message and keeps the download link when PDF rendering fails', async () => {
+    loadPdfMock.mockRejectedValue(new Error('corrupt'))
+
+    stubApi({
+      'GET /api/documents/doc-pdf': () =>
+        ok(
+          documentDetail({
+            id: 'doc-pdf',
+            images: [{ id: 'img-pdf', position: 1, mimeType: 'application/pdf', pageCount: 1 }],
+          }),
+        ),
+      'GET /api/suppliers': () => ok(supplierList([])),
+      'GET /api/images/img-pdf': () => ({ status: 200, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]) }),
+    })
+
+    renderAt(<Documento />, '/documentos/:id', '/documentos/doc-pdf')
+    fireEvent.click(await screen.findByRole('tab', { name: 'PDF (1)' }))
+
+    expect(await screen.findByText('No pudimos mostrar el PDF acá. Podés descargarlo para verlo.')).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Descargar PDF' })).toBeDefined()
+  })
+
+  it('aborts the first canvas render on StrictMode remount without showing a page error', async () => {
+    const signals: AbortSignal[] = []
+    const renderPage = vi.fn((_page: number, _canvas: HTMLCanvasElement, signal?: AbortSignal) => {
+      if (signal) signals.push(signal)
+      return new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          resolve()
+          return
+        }
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+        queueMicrotask(resolve)
+      })
+    })
+    const destroy = vi.fn().mockResolvedValue(undefined)
+    loadPdfMock.mockResolvedValue({ pageCount: 1, renderPage, destroy })
+
+    stubApi({
+      'GET /api/documents/doc-pdf': () =>
+        ok(
+          documentDetail({
+            id: 'doc-pdf',
+            images: [{ id: 'img-pdf', position: 1, mimeType: 'application/pdf', pageCount: 1 }],
+          }),
+        ),
+      'GET /api/suppliers': () => ok(supplierList([])),
+      'GET /api/images/img-pdf': () => ({ status: 200, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]) }),
+    })
+
+    expect(loadPdfMock).toBeDefined()
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/documentos/doc-pdf']}>
+          <Routes>
+            <Route path="/documentos/:id" element={<Documento />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    )
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'PDF (1)' }))
+    expect(await screen.findByText('pág. 1 de 1')).toBeDefined()
+    expect(signals).toHaveLength(2)
+    expect(signals[0].aborted).toBe(true)
+    expect(signals[1].aborted).toBe(false)
+    expect(screen.queryByText('No pudimos mostrar la página 1.')).toBeNull()
   })
 })

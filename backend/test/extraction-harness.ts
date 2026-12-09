@@ -11,7 +11,7 @@ import {
   type CreatedTestUser,
 } from './app.js';
 import { FakeLlm } from './fake-llm.js';
-import { jpeg } from './photos.js';
+import { jpeg, pdf } from './photos.js';
 import { createTestWorker } from './worker.js';
 
 export interface JobRow {
@@ -128,6 +128,20 @@ export class ExtractionHarness {
       req = req.attach('photos', jpeg(), `pagina-${i + 1}.jpg`);
     }
     const res = await req.expect(201);
+    return (res.body as { id: string }).id;
+  }
+
+  /** Uploads a PDF and returns the new document's id. */
+  async uploadPdf(bytes = pdf()): Promise<string> {
+    const res = await this.http()
+      .post('/api/uploads')
+      .set('Cookie', `session=${this.session}`)
+      .set('X-Requested-With', 'XMLHttpRequest')
+      .attach('photos', bytes, {
+        filename: 'factura.pdf',
+        contentType: 'application/pdf',
+      })
+      .expect(201);
     return (res.body as { id: string }).id;
   }
 

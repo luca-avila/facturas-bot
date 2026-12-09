@@ -34,7 +34,11 @@ export type FieldErrorCode =
   | 'document_has_applications'
   | 'photo_type_invalid'
   | 'photo_repeated'
-  | 'photo_in_other_document';
+  | 'photo_in_other_document'
+  | 'pdf_encrypted'
+  | 'pdf_too_many_pages'
+  | 'pdf_invalid'
+  | 'upload_mixed_types';
 
 export interface FieldError {
   field: string;
