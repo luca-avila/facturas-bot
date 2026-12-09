@@ -185,6 +185,29 @@ done
 }
 pass "Explicit migrate succeeded, backend and web healthchecks are healthy, and Caddy serves HTTPS"
 
+ASSET_LIST="$(compose exec -T web sh -c 'ls /usr/share/nginx/html/assets/')"
+PDF_WORKER_ASSET="$(printf '%s\n' "$ASSET_LIST" | grep -E '^pdf\.worker.*\.mjs$' | head -n 1)"
+CSS_ASSET="$(printf '%s\n' "$ASSET_LIST" | grep -E '^index-.*\.css$' | head -n 1)"
+[ -n "$PDF_WORKER_ASSET" ] || fail "Could not find built pdf.worker*.mjs asset in web container"
+[ -n "$CSS_ASSET" ] || fail "Could not find built index-*.css asset in web container"
+
+check_asset_mime() {
+  local path="$1"
+  local expected_re="$2"
+  local headers="${TMPDIR}/asset-headers"
+  local code
+  code="$("${CURL_HTTPS[@]}" -D "$headers" -o /dev/null -w '%{http_code}' "${HTTPS_BASE}${path}")"
+  [ "$code" = "200" ] || fail "GET ${path} expected 200, got ${code}"
+  local ct
+  ct="$(header_value "$headers" "Content-Type" | head -n 1)"
+  printf '%s' "$ct" | grep -Eqi "$expected_re" || fail "GET ${path} expected Content-Type matching '${expected_re}', got '${ct}'"
+}
+
+check_asset_mime "/" "^text/html"
+check_asset_mime "/assets/${CSS_ASSET}" "^text/css"
+check_asset_mime "/assets/${PDF_WORKER_ASSET}" "^(application|text)/javascript"
+pass "Web serves /, ${CSS_ASSET}, and ${PDF_WORKER_ASSET} with valid MIME types under nosniff"
+
 sleep 2
 WORKER_STATE="$(docker inspect -f '{{.State.Status}}' "$WORKER_CID")"
 WORKER_RESTARTS="$(docker inspect -f '{{.RestartCount}}' "$WORKER_CID")"
