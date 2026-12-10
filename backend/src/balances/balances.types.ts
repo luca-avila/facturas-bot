@@ -6,13 +6,19 @@ import type {
   ReviewStatus,
 } from '../generated/prisma/client.js';
 
-export type SupplierSort = 'overdue' | 'name' | 'total';
+export type SupplierSort = 'overdue' | 'name' | 'total' | 'concept';
 
 export const SUPPLIER_SORTS: readonly SupplierSort[] = [
   'overdue',
   'name',
   'total',
+  'concept',
 ];
+
+export interface ConceptRef {
+  id: string;
+  name: string;
+}
 
 /** The four figures of a supplier, or their totals. Amounts have exactly two decimals. */
 export interface SupplierFigures {
@@ -29,6 +35,7 @@ export interface SupplierListRow extends SupplierFigures {
   name: string;
   legalName: string | null;
   paymentTermDays: number | null;
+  concept: ConceptRef | null;
 }
 
 export interface SupplierList {
@@ -114,6 +121,7 @@ export interface SupplierAccount extends SupplierFigures {
   legalName: string | null;
   cuit: string | null;
   paymentTermDays: number | null;
+  concept: ConceptRef | null;
   notes: string | null;
   /** Buenos Aires, the date the statuses were derived for. */
   today: string;

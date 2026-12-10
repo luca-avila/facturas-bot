@@ -71,18 +71,31 @@ enum DueDateSource {
   @@map("due_date_source")
 }
 
+model Concept {
+  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  suppliers Supplier[]
+
+  @@map("concepts")
+}
+
 model Supplier {
   id              String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name            String
   legalName       String?    @map("legal_name")
   cuit            String?    @unique @db.Char(11)
   paymentTermDays Int?       @map("payment_term_days")
+  conceptId       String?    @map("concept_id") @db.Uuid
+  concept         Concept?   @relation(fields: [conceptId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   notes           String?
   createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   documents       Document[]
   payments        Payment[]
 
+  @@index([conceptId])
   @@map("suppliers")
 }
 

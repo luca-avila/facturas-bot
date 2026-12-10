@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   applyCredit,
+  createConcept,
   createDocument,
   createPayment,
+  deleteConcept,
   getDocument,
   getPayment,
   imageUrl,
+  listConcepts,
   listPayments,
   listUploads,
   markPaid,
@@ -19,6 +22,7 @@ import {
   getSupplier,
   listSuppliers,
   onUnauthorized,
+  updateConcept,
   updateDocument,
   updateSupplier,
   uploadPhotos,
@@ -62,6 +66,7 @@ const supplierInput: SupplierInput = {
   legalName: 'El Ceibo S.R.L.',
   cuit: '30000000015',
   paymentTermDays: 30,
+  conceptId: null,
   notes: null,
 }
 
@@ -128,6 +133,11 @@ const withJson = (method: string, body: unknown) => ({
 describe('requests', () => {
   it.each([
     ['listSuppliers', () => listSuppliers({ q: 'ceibo', sort: 'name' }), '/api/suppliers?sort=name&q=ceibo', { method: 'GET' }],
+    ['listSuppliers with conceptId', () => listSuppliers({ q: '', sort: 'concept', conceptId: id }), `/api/suppliers?sort=concept&conceptId=${id}`, { method: 'GET' }],
+    ['listConcepts', () => listConcepts(), '/api/concepts', { method: 'GET' }],
+    ['createConcept', () => createConcept({ name: 'Bebidas' }), '/api/concepts', withJson('POST', { name: 'Bebidas' })],
+    ['updateConcept', () => updateConcept(id, { name: 'Lácteos' }), `/api/concepts/${id}`, withJson('PUT', { name: 'Lácteos' })],
+    ['deleteConcept', () => deleteConcept(id), `/api/concepts/${id}`, { method: 'DELETE' }],
     ['getSupplier', () => getSupplier(id), `/api/suppliers/${id}`, { method: 'GET' }],
     ['createSupplier', () => createSupplier(supplierInput), '/api/suppliers', withJson('POST', supplierInput)],
     ['updateSupplier', () => updateSupplier(id, supplierInput), `/api/suppliers/${id}`, withJson('PUT', supplierInput)],
@@ -178,6 +188,18 @@ describe('requests', () => {
     const fetch = respond(200, {})
     await listSuppliers({ q: 'Ñandú & Cía', sort: 'total' })
     expect(fetch.mock.calls[0][0]).toBe('/api/suppliers?sort=total&q=%C3%91and%C3%BA+%26+C%C3%ADa')
+  })
+
+  it.each(['', '   '])('listSuppliers leaves out a blank conceptId (%j)', async (conceptId) => {
+    const fetch = respond(200, {})
+    await listSuppliers({ q: '', sort: 'overdue', conceptId })
+    expect(fetch).toHaveBeenCalledWith('/api/suppliers?sort=overdue', { method: 'GET' })
+  })
+
+  it('listSuppliers includes conceptId=none', async () => {
+    const fetch = respond(200, {})
+    await listSuppliers({ q: '', sort: 'concept', conceptId: 'none' })
+    expect(fetch).toHaveBeenCalledWith('/api/suppliers?sort=concept&conceptId=none', { method: 'GET' })
   })
 })
 

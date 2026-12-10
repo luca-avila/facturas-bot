@@ -11,10 +11,12 @@ import {
   IconPayments,
   IconPlus,
   IconResumen,
+  IconTag,
   IconUpload,
 } from './Icons'
 import AplicarCredito from './screens/AplicarCredito'
 import AResolver from './screens/AResolver'
+import Conceptos from './screens/Conceptos'
 import DocumentForm from './screens/DocumentForm'
 import Documento from './screens/Documento'
 import MarcarPagado from './screens/MarcarPagado'
@@ -118,6 +120,12 @@ function Shell({ user, onSignOut }: Props) {
             </span>
             <span>Pagos</span>
           </NavLink>
+          <NavLink to="/conceptos" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
+            <span className="sidebar-link-icon">
+              <IconTag size={19} />
+            </span>
+            <span>Conceptos</span>
+          </NavLink>
         </nav>
 
         <div className="sidebar-footer">
@@ -171,6 +179,7 @@ function Shell({ user, onSignOut }: Props) {
           <Route path="/pagos" element={<Pagos />} />
           <Route path="/pagos/nuevo" element={<RegistrarPago />} />
           <Route path="/pagos/:id" element={<PagoRegistrado />} />
+          <Route path="/conceptos" element={<Conceptos />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
@@ -241,6 +250,10 @@ function Shell({ user, onSignOut }: Props) {
                 <span className="account-sheet-email">{user.email}</span>
               </div>
             </div>
+            <Link to="/conceptos" className="button secondary" onClick={() => setAccountOpen(false)}>
+              <IconTag size={18} />
+              <span>Conceptos</span>
+            </Link>
             <button
               type="button"
               className="secondary"

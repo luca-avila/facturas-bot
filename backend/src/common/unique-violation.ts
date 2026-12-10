@@ -6,15 +6,13 @@ function child(value: unknown, key: string): unknown {
     : undefined;
 }
 
-/**
- * The name of the unique index a write broke, or null when the error isn't a
- * unique violation. Callers check the name, so a different unique violation
- * is never reported as theirs.
- */
-export function uniqueViolationIndex(error: unknown): string | null {
+function prismaConstraintIndex(
+  error: unknown,
+  prismaCode: string,
+): string | null {
   if (
     !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-    error.code !== 'P2002'
+    error.code !== prismaCode
   ) {
     return null;
   }
@@ -23,4 +21,18 @@ export function uniqueViolationIndex(error: unknown): string | null {
     error.meta,
   );
   return typeof index === 'string' ? index : null;
+}
+
+/**
+ * The name of the unique index a write broke, or null when the error isn't a
+ * unique violation. Callers check the name, so a different unique violation
+ * is never reported as theirs.
+ */
+export function uniqueViolationIndex(error: unknown): string | null {
+  return prismaConstraintIndex(error, 'P2002');
+}
+
+/** The name of the foreign key constraint a write broke, or null. */
+export function foreignKeyViolationConstraint(error: unknown): string | null {
+  return prismaConstraintIndex(error, 'P2003');
 }

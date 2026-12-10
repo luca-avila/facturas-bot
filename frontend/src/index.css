@@ -1667,6 +1667,21 @@ a.row-title:hover {
   border: 1px solid var(--success-border);
 }
 
+.badge.concept {
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-weight: 500;
+}
+
+.concept-select-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 13px;
+}
+
 .badge.review-error {
   background: var(--nav-bg);
   color: #ffffff;

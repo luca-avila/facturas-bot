@@ -6,6 +6,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
   AccountDocument,
+  ConceptRef,
   CreditSourceRef,
   CreditStatus,
   DebtStatus,
@@ -39,6 +40,8 @@ interface SupplierSumsRow {
   legal_name: string | null;
   cuit: string | null;
   payment_term_days: number | null;
+  concept_id: string | null;
+  concept_name: string | null;
   notes: string | null;
   not_due: string;
   overdue: string;
@@ -147,6 +150,12 @@ function figures(row: SupplierSumsRow): SupplierFigures {
   };
 }
 
+function toConceptRef(row: SupplierSumsRow): ConceptRef | null {
+  return row.concept_id !== null && row.concept_name !== null
+    ? { id: row.concept_id, name: row.concept_name }
+    : null;
+}
+
 function byName(a: SupplierListRow, b: SupplierListRow): number {
   return (
     collator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -160,6 +169,12 @@ const SORTS: Record<
   overdue: (a, b) => money(b.overdue).compare(money(a.overdue)) || byName(a, b),
   total: (a, b) => money(b.balance).compare(money(a.balance)) || byName(a, b),
   name: byName,
+  concept: (a, b) => {
+    if (a.concept === null && b.concept === null) return byName(a, b);
+    if (a.concept === null) return 1;
+    if (b.concept === null) return -1;
+    return collator.compare(a.concept.name, b.concept.name) || byName(a, b);
+  },
 };
 
 /** Split order, also *Proveedor*'s: an undated document takes its issue date's place. */
@@ -202,6 +217,7 @@ export class BalancesService {
   async listSuppliers(params: {
     q: string;
     sort: SupplierSort;
+    conceptId?: string;
   }): Promise<SupplierList> {
     const date = today();
     // One snapshot, so the warning agrees with the balances. Read-only, so
@@ -216,18 +232,27 @@ export class BalancesService {
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
     const query = fold(params.q.trim());
+    const conceptId = params.conceptId ?? '';
     const suppliers = rows
-      .filter(
-        (row) =>
+      .filter((row) => {
+        if (conceptId === 'none') {
+          if (row.concept_id !== null) return false;
+        } else if (conceptId !== '' && row.concept_id !== conceptId) {
+          return false;
+        }
+        return (
           query === '' ||
           fold(row.name).includes(query) ||
-          (row.legal_name !== null && fold(row.legal_name).includes(query)),
-      )
+          (row.legal_name !== null && fold(row.legal_name).includes(query)) ||
+          (row.concept_name !== null && fold(row.concept_name).includes(query))
+        );
+      })
       .map((row): SupplierListRow => ({
         id: row.id,
         name: row.name,
         legalName: row.legal_name,
         paymentTermDays: row.payment_term_days,
+        concept: toConceptRef(row),
         ...figures(row),
       }))
       .sort(SORTS[params.sort]);
@@ -320,6 +345,7 @@ export class BalancesService {
       legalName: row.legal_name,
       cuit: row.cuit,
       paymentTermDays: row.payment_term_days,
+      concept: toConceptRef(row),
       notes: row.notes,
       ...figures(row),
       today: date,
@@ -611,12 +637,14 @@ export class BalancesService {
         FROM counted GROUP BY supplier_id
       ),
       payment_sums AS (SELECT supplier_id, SUM(unapplied) AS unapplied FROM credited GROUP BY supplier_id)
-      SELECT s.id, s.name, s.legal_name, s.cuit, s.payment_term_days, s.notes,
+      SELECT s.id, s.name, s.legal_name, s.cuit, s.payment_term_days,
+        s.concept_id, c.name AS concept_name, s.notes,
         COALESCE(ds.not_due, 0.00)::text AS not_due,
         COALESCE(ds.overdue, 0.00)::text AS overdue,
         (COALESCE(ds.unapplied, 0.00) + COALESCE(ps.unapplied, 0.00))::text AS credit,
         (COALESCE(ds.outstanding, 0.00) - COALESCE(ds.unapplied, 0.00) - COALESCE(ps.unapplied, 0.00))::text AS balance
       FROM suppliers s
+      LEFT JOIN concepts c ON c.id = s.concept_id
       LEFT JOIN doc_sums ds ON ds.supplier_id = s.id
       LEFT JOIN payment_sums ps ON ps.supplier_id = s.id
       ${where}`;

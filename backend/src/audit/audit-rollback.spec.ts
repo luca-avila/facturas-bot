@@ -377,4 +377,45 @@ describe('a failing audit write rolls back the change', () => {
     expect(await prisma.extractionJob.count({ where: { documentId } })).toBe(0);
     expect(await prisma.auditLog.count({ where: { entityId: documentId } })).toBe(0);
   });
+
+  it('creating a concept returns 500 and leaves no concept', async () => {
+    audit.failOn = 'concepts';
+    const name = `Concepto ${randomUUID()}`;
+    await http()
+      .post('/api/concepts')
+      .set('Cookie', `session=${session}`)
+      .send({ name })
+      .expect(500);
+    expect(await prisma.concept.count({ where: { name } })).toBe(0);
+    expect(audit.entities).toEqual(['concepts']);
+  });
+
+  it('renaming a concept returns 500 and keeps the old name', async () => {
+    audit.failOn = 'concepts';
+    const original = `Concepto ${randomUUID()}`;
+    const { id } = await prisma.concept.create({ data: { name: original } });
+    await http()
+      .put(`/api/concepts/${id}`)
+      .set('Cookie', `session=${session}`)
+      .send({ name: `Renombrado ${randomUUID()}` })
+      .expect(500);
+    const row = await prisma.concept.findUniqueOrThrow({ where: { id } });
+    expect(row.name).toBe(original);
+    expect(await prisma.auditLog.count({ where: { entityId: id } })).toBe(0);
+    expect(audit.entities).toEqual(['concepts']);
+  });
+
+  it('deleting a concept returns 500 and keeps the concept', async () => {
+    audit.failOn = 'concepts';
+    const name = `Concepto ${randomUUID()}`;
+    const { id } = await prisma.concept.create({ data: { name } });
+    await http()
+      .delete(`/api/concepts/${id}`)
+      .set('Cookie', `session=${session}`)
+      .expect(500);
+    const row = await prisma.concept.findUnique({ where: { id } });
+    expect(row?.name).toBe(name);
+    expect(await prisma.auditLog.count({ where: { entityId: id } })).toBe(0);
+    expect(audit.entities).toEqual(['concepts']);
+  });
 });

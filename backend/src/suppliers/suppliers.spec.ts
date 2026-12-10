@@ -978,4 +978,95 @@ describe('suppliers', () => {
       ]);
     });
   });
+
+  describe('conceptId', () => {
+    it('assigns, updates, clears, and defaults conceptId to null', async () => {
+      const token = randomUUID();
+      const c1 = await prisma.concept.create({ data: { name: `C1 ${token}` } });
+      const c2 = await prisma.concept.create({ data: { name: `C2 ${token}` } });
+
+      const omittedId = await create();
+      expect(
+        (await prisma.supplier.findUniqueOrThrow({ where: { id: omittedId } }))
+          .conceptId,
+      ).toBeNull();
+
+      const assignedId = await create({ conceptId: c1.id });
+      expect(
+        (await prisma.supplier.findUniqueOrThrow({ where: { id: assignedId } }))
+          .conceptId,
+      ).toBe(c1.id);
+
+      await put(assignedId, input({ conceptId: c2.id })).expect(204);
+      expect(
+        (await prisma.supplier.findUniqueOrThrow({ where: { id: assignedId } }))
+          .conceptId,
+      ).toBe(c2.id);
+
+      await put(assignedId, input({ conceptId: null })).expect(204);
+      expect(
+        (await prisma.supplier.findUniqueOrThrow({ where: { id: assignedId } }))
+          .conceptId,
+      ).toBeNull();
+
+      await put(assignedId, input({ conceptId: c1.id })).expect(204);
+      // Full-replacement PUT with omitted conceptId clears it back to null.
+      await put(assignedId, input()).expect(204);
+      expect(
+        (await prisma.supplier.findUniqueOrThrow({ where: { id: assignedId } }))
+          .conceptId,
+      ).toBeNull();
+    });
+
+    it('refuses a non-string conceptId as malformed 400', async () => {
+      const res = await post(input({ conceptId: 123 })).expect(400);
+      expect(res.body).toEqual({ errors: [] });
+    });
+
+    it('refuses an invalid UUID conceptId with 400 concept_not_found', async () => {
+      const res = await post(input({ conceptId: 'not-a-uuid' })).expect(400);
+      expect(res.body).toEqual({
+        errors: [{ field: 'conceptId', code: 'concept_not_found' }],
+      });
+    });
+
+    it('refuses a non-existent conceptId with 409 concept_not_found on create and update', async () => {
+      const missingId = randomUUID();
+      const createRes = await post(input({ conceptId: missingId })).expect(409);
+      expect(createRes.body).toEqual({
+        errors: [{ field: 'conceptId', code: 'concept_not_found' }],
+      });
+
+      const supplierId = await create();
+      const updateRes = await put(
+        supplierId,
+        input({ conceptId: missingId }),
+      ).expect(409);
+      expect(updateRes.body).toEqual({
+        errors: [{ field: 'conceptId', code: 'concept_not_found' }],
+      });
+    });
+
+    it('maps a concurrent concept delete (23503 FK race) to 409 concept_not_found', async () => {
+      const concept = await prisma.concept.create({
+        data: { name: `Race ${randomUUID()}` },
+      });
+      const body = input({ conceptId: concept.id });
+
+      let pendingPost!: Promise<request.Response>;
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`DELETE FROM concepts WHERE id = ${concept.id}::uuid`;
+        pendingPost = post(body).then((res) => res);
+        // Let the concurrent POST read the committed concept row and block on INSERT's FK lock.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+
+      const res = await pendingPost;
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        errors: [{ field: 'conceptId', code: 'concept_not_found' }],
+      });
+      expect(await suppliersNamed(body.name)).toBe(0);
+    });
+  });
 });

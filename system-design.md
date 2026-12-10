@@ -79,6 +79,7 @@ flowchart LR
 
 ```mermaid
 erDiagram
+    concepts ||--o{ suppliers : classifies
     suppliers ||--o{ documents : issues
     suppliers ||--o{ payments : receives
     documents ||--o{ document_images : has
@@ -93,11 +94,15 @@ erDiagram
 Money is `numeric(14,2)`, never a float. Timestamps are `timestamptz`. Every table has `id uuid` and `created_at`; tables with mutable rows also have `updated_at`.
 
 ```text
+concepts
+  name               text, not null        trimmed, non-empty; unique case-insensitively (lower(name))
+
 suppliers
   name               text, not null        what the restaurant calls them
   legal_name         text                  razón social as printed
   cuit               char(11), unique      digits only; null only for informal suppliers
   payment_term_days  int, >= 0             null = not set yet, 0 = pays on delivery
+  concept_id         fk concepts           nullable; ON DELETE SET NULL
   notes              text
 
 documents
@@ -359,8 +364,9 @@ UI text is in Spanish.
 
 Wireframes for these screens, and for sign-in, upload and manual entry, are in [`design/wireframes/`](design/wireframes/). They settle layout and Spanish copy. This file settles behavior: where a wireframe disagrees with it, this file wins, and the proposals in *4 Flujos y propuestas* aren't decisions until they're written here.
 
-- **Resumen:** one row per supplier with *Sin vencer*, *Vencido*, *Crédito* and *Total*, like the spreadsheet's summary plus a credit column, so that *Sin vencer* + *Vencido* − *Crédito* = *Total*. A totals row adds them up, from the same backend query. It searches suppliers by name or legal name, and sorts by most overdue (the default), A–Z or largest total. It also warns about *Error* documents. [Wireframe](design/wireframes/1%20Base%20y%20Resumen.dc.html#s2).
-- **Proveedor:** the supplier's account: documents, payments, credit and term. Documents are filtered by payment status, *Con saldo* by default, so paid ones are hidden. Existing credit, from a payment's leftover or a credit note, is applied from the *Crédito a favor* card, with the same split as *Pagos*. Documents are listed in the same order as the suggestion. [Wireframe](design/wireframes/1%20Base%20y%20Resumen.dc.html#s3).
+- **Resumen:** one row per supplier with *Sin vencer*, *Vencido*, *Crédito* and *Total*, like the spreadsheet's summary plus a credit column, so that *Sin vencer* + *Vencido* − *Crédito* = *Total*. A totals row adds them up over the displayed suppliers, from the same backend query. It searches suppliers by name, legal name or *concepto*, filters by *concepto* (all, *Sin concepto*, or a specific one), and sorts by most overdue (the default), A–Z, largest total or *concepto*. It also warns about *Error* documents. [Wireframe](design/wireframes/1%20Base%20y%20Resumen.dc.html#s2).
+- **Proveedor:** the supplier's account: documents, payments, credit, *concepto* and term. Documents are filtered by payment status, *Con saldo* by default, so paid ones are hidden. Existing credit, from a payment's leftover or a credit note, is applied from the *Crédito a favor* card, with the same split as *Pagos*. Documents are listed in the same order as the suggestion. [Wireframe](design/wireframes/1%20Base%20y%20Resumen.dc.html#s3).
+- **Conceptos:** create, rename and delete customizable *conceptos* (showing how many suppliers use each one). Deleting a *concepto* clears `suppliers.concept_id` to null. Suppliers can also pick or create a *concepto* inline in the supplier form.
 - **A resolver:** the *Error* tray, showing what's wrong with each document in plain Spanish. [Wireframe](design/wireframes/3%20Resolver%20y%20Pagos.dc.html#s6).
 - **Documento:** the image next to the data, to fix or confirm it, with who uploaded it and who reviewed it. Only the header can be edited: supplier, type, letter, number, dates, subtotal, total and notes. Lines and taxes are shown as read: when they don't add up and the header is right, the issue is accepted. [Wireframe](design/wireframes/2%20Subir%20y%20Documento.dc.html#s5).
 - **Pagos:** record a payment and distribute it. The app suggests oldest-due first, as the restaurant does today, and every row can be edited. A document without a due date, which only an opening balance can be, takes its issue date's place in that order. What's left stays as credit. *Marcar como pagado* is a shortcut that creates the payment and its application together. The list of payments is filtered by supplier. [Wireframe](design/wireframes/3%20Resolver%20y%20Pagos.dc.html#s7).

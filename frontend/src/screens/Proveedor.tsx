@@ -129,6 +129,15 @@ function Proveedor() {
             )}
           </div>
           <div className="supplier-meta-line">
+            {supplier.concept !== null ? (
+              <span className="badge concept">{supplier.concept.name}</span>
+            ) : (
+              <span className="muted">
+                Sin concepto · <Link to={editPath}>Asignar</Link>
+              </span>
+            )}
+          </div>
+          <div className="supplier-meta-line">
             {supplier.paymentTermDays === null ? (
               <span className="term-pill missing">
                 Plazo de pago: sin definir · <Link to={editPath}>Definir plazo</Link>

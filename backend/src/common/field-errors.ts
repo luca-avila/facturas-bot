@@ -3,6 +3,8 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 /** Every code a field error can carry. The frontend maps each one to Spanish. */
 export type FieldErrorCode =
   | 'name_required'
+  | 'concept_taken'
+  | 'concept_not_found'
   | 'cuit_required'
   | 'cuit_invalid'
   | 'cuit_taken'

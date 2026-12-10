@@ -10,7 +10,24 @@ export type CreditStatus = 'available' | 'applied'
 export type DocumentStatus = DebtStatus | CreditStatus
 export type ReceivingType = Exclude<DocumentType, 'credit_note'>
 export type PaymentMethod = 'transfer' | 'echeq' | 'cash' | 'mercado_pago' | 'other'
-export type SupplierSort = 'overdue' | 'name' | 'total'
+export type SupplierSort = 'overdue' | 'name' | 'total' | 'concept'
+
+export interface ConceptRef {
+  id: string
+  name: string
+}
+
+export interface ConceptRow extends ConceptRef {
+  supplierCount: number
+}
+
+export interface ConceptList {
+  concepts: ConceptRow[]
+}
+
+export interface ConceptInput {
+  name: string
+}
 /** Every issue code, in stored order. */
 export type IssueCode =
   | 'extraction_failed'
@@ -46,6 +63,8 @@ export type TaxKind = 'iva' | 'iva_perception' | 'iibb_perception' | 'other'
 
 export type FieldErrorCode =
   | 'name_required'
+  | 'concept_taken'
+  | 'concept_not_found'
   | 'cuit_required'
   | 'cuit_invalid'
   | 'cuit_taken'
@@ -104,6 +123,7 @@ export interface SupplierListRow extends SupplierFigures {
   name: string
   legalName: string | null
   paymentTermDays: number | null
+  concept: ConceptRef | null
 }
 
 export interface SupplierList {
@@ -280,6 +300,7 @@ export interface SupplierAccount extends SupplierFigures {
   /** 11 digits, null for an informal supplier. */
   cuit: string | null
   paymentTermDays: number | null
+  concept: ConceptRef | null
   notes: string | null
   /** YYYY-MM-DD in Buenos Aires. */
   today: string
@@ -293,6 +314,7 @@ export interface SupplierInput {
   legalName: string | null
   cuit: string | null
   paymentTermDays: number | null
+  conceptId: string | null
   notes: string | null
 }
 
@@ -531,10 +553,31 @@ function jsonBody(method: string, body: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
 }
 
-export function listSuppliers(params: { q: string; sort: SupplierSort }): Promise<ApiResult<SupplierList>> {
+export function listSuppliers(params: {
+  q: string
+  sort: SupplierSort
+  conceptId?: string
+}): Promise<ApiResult<SupplierList>> {
   const search = new URLSearchParams({ sort: params.sort })
   if (params.q.trim() !== '') search.set('q', params.q)
+  if (params.conceptId !== undefined && params.conceptId.trim() !== '') search.set('conceptId', params.conceptId)
   return call(`/api/suppliers?${search.toString()}`, { method: 'GET' }, json<SupplierList>)
+}
+
+export function listConcepts(): Promise<ApiResult<ConceptList>> {
+  return call('/api/concepts', { method: 'GET' }, json<ConceptList>)
+}
+
+export function createConcept(input: ConceptInput): Promise<ApiResult<ConceptRef>> {
+  return call('/api/concepts', jsonBody('POST', input), json<ConceptRef>)
+}
+
+export function updateConcept(id: string, input: ConceptInput): Promise<ApiResult<void>> {
+  return call(`/api/concepts/${encodeURIComponent(id)}`, jsonBody('PUT', input), nothing)
+}
+
+export function deleteConcept(id: string): Promise<ApiResult<void>> {
+  return call(`/api/concepts/${encodeURIComponent(id)}`, { method: 'DELETE' }, nothing)
 }
 
 export function getSupplier(id: string): Promise<ApiResult<SupplierAccount>> {

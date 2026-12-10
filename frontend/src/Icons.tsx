@@ -229,3 +229,12 @@ export function IconCalendar(props: IconProps) {
     </svg>
   )
 }
+
+export function IconTag(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <path d="M3.5 11.5V5a1.5 1.5 0 0 1 1.5-1.5h6.5l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-5.9 5.9a1.5 1.5 0 0 1-2.1 0z" />
+      <circle cx="8" cy="8" r="1" />
+    </svg>
+  )
+}
